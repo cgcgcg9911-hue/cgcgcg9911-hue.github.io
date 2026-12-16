@@ -12,7 +12,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="مصاريفي">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <script>if('serviceWorker' in navigator)addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){})});if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(function(){});</script>
+  <script>if('serviceWorker' in navigator)addEventListener('load',function(){var had=!!navigator.serviceWorker.controller,rl=false;navigator.serviceWorker.addEventListener('controllerchange',function(){if(had&&!rl){rl=true;location.reload()}});navigator.serviceWorker.register('sw.js').catch(function(){})});if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(function(){});</script>
   <!-- Tailwind CSS (محلي) -->
   <script src="tailwind.js"></script>
   <!-- Google Fonts: Cairo -->
@@ -270,7 +270,19 @@
         width: 100% !important;
       }
     }
-  </style>
+  
+    /* تثبيت التطبيق على الهاتف: الصفحة لا تتحرك، والمحتوى وحده يتمرر */
+    @media (max-width: 500px) {
+      html, body { position: fixed; top: 0; left: 0; right: 0; bottom: 0; width: 100%; height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--bg-app) !important; }
+      .app-shell { box-sizing: border-box; height: 100% !important; max-height: none !important; background: var(--bg-app) !important; padding-top: env(safe-area-inset-top, 0px); }
+      .scroll-area { overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; }
+      body::before { content: ""; position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top, 0px); background: var(--bg-app); z-index: 200; pointer-events: none; }
+    }
+
+    /* الأزرار العائمة فوق الشريط السفلي مع احتساب الحافة الآمنة */
+    #floating-actions, #floating-goal-btn { bottom: calc(82px + env(safe-area-inset-bottom, 0px)) !important; }
+    #floating-debt-btn { bottom: calc(24px + env(safe-area-inset-bottom, 0px)) !important; }
+</style>
 </head>
 <body>
 
@@ -291,14 +303,11 @@
 
     <!-- Floating Action Buttons (Expenses Tab) -->
     <div id="floating-actions" class="absolute bottom-[82px] left-4 z-30 flex flex-col items-start gap-2.5">
-      <button onclick="openExpenseModal()" class="card-soft tactile-btn text-main font-extrabold text-xs px-4 py-2.5 rounded-full shadow-lg flex items-center gap-1.5">
-        <i data-lucide="plus" class="w-4 h-4 text-accent"></i>
+      <button onclick="openExpenseModal()" class="card-soft tactile-btn text-main font-extrabold text-sm px-6 py-3.5 rounded-full shadow-lg flex items-center gap-2">
+        <i data-lucide="plus" class="w-5 h-5 text-accent"></i>
         <span>إضافة</span>
       </button>
-      <button onclick="openVoiceModal()" class="accent-action-btn font-extrabold text-xs px-4 py-3 rounded-full shadow-lg flex items-center gap-1.5">
-        <span>احجي</span>
-        <span class="text-sm">🎤</span>
-      </button>
+      
     </div>
 
     <!-- Floating Add Debt Button (Debts Screen) -->
@@ -1122,7 +1131,9 @@
     // ==========================================
     // 5. بناء الشاشات (Render Views)
     // ==========================================
+    function syncThemeColor() { try { const c = getComputedStyle(document.documentElement).getPropertyValue("--bg-app").trim(); const m = document.querySelector('meta[name="theme-color"]'); if (m && c) m.setAttribute("content", c); } catch (e) {} }
     function render() {
+      syncThemeColor();
       applyThemeAndCustomPalette();
       updateNavigationUI();
       const main = document.getElementById('main-view');
