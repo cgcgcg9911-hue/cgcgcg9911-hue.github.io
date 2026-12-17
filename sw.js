@@ -1,4 +1,4 @@
-const V='masarifi-v5';
+const V='masarifi-v6';
 const FILES=['./','index.html','tailwind.js','icons.js','manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png','favicon-32.png'];
 const FONT=['fonts.googleapis.com','fonts.gstatic.com'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>Promise.allSettled(FILES.map(f=>c.add(new Request(f,{cache:'reload'}))))).then(()=>self.skipWaiting()))});

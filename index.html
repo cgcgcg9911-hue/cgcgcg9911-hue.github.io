@@ -282,7 +282,32 @@
     /* الأزرار العائمة فوق الشريط السفلي مع احتساب الحافة الآمنة */
     #floating-actions, #floating-goal-btn { bottom: calc(82px + env(safe-area-inset-bottom, 0px)) !important; }
     #floating-debt-btn { bottom: calc(24px + env(safe-area-inset-bottom, 0px)) !important; }
+
+    /* قفل الاتجاه الطولي: عند تدوير الهاتف يبقى التطبيق ثابتاً بالنسبة للجهاز */
+    html.lockp, html.lockp body { position: fixed; top: 0; left: 0; margin: 0; padding: 0 !important; overflow: hidden; overscroll-behavior: none; background: var(--bg-app) !important; transform-origin: 0 0; }
+    html.lockp body { width: var(--lw); height: var(--lh); transform: var(--lt); }
+    html.lockp .app-shell { box-sizing: border-box; width: 100% !important; max-width: none !important; height: 100% !important; max-height: none !important; border: none !important; border-radius: 0 !important; box-shadow: none !important; margin: 0 !important; }
+    html.lockp body::before { display: none; }
 </style>
+<script>
+(function(){
+  var h=document.documentElement;
+  function apply(){
+    var w=window.innerWidth,hh=window.innerHeight;
+    var land=w>hh && Math.min(w,hh)<600;
+    if(!land){h.classList.remove('lockp');h.style.removeProperty('--lw');h.style.removeProperty('--lh');h.style.removeProperty('--lt');return;}
+    var o=(typeof window.orientation==='number')?window.orientation:90;
+    h.style.setProperty('--lw',hh+'px');
+    h.style.setProperty('--lh',w+'px');
+    h.style.setProperty('--lt',o===-90?('translate('+w+'px,0) rotate(90deg)'):('translate(0,'+hh+'px) rotate(-90deg)'));
+    h.classList.add('lockp');
+  }
+  apply();
+  window.addEventListener('resize',apply);
+  window.addEventListener('orientationchange',function(){setTimeout(apply,50);setTimeout(apply,300);});
+  try{if(screen.orientation&&screen.orientation.lock)screen.orientation.lock('portrait').catch(function(){});}catch(e){}
+})();
+</script>
 </head>
 <body>
 
