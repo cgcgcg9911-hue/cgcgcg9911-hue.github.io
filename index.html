@@ -4589,7 +4589,7 @@
               <div class="text-xs font-bold text-muted py-3 text-center">لا توجد دفعات مسجلة بعد</div>
             ` : `
               <div class="space-y-2.5">
-                ${debt.payments.map(p => `
+                ${[...debt.payments].sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))).map(p => `
                   <div class="flex items-center justify-between bg-soft-box px-3.5 py-2.5 rounded-2xl">
                     <div>
                       <div class="font-extrabold text-sm text-main">${formatNum(p.amount)}</div>
@@ -4643,6 +4643,10 @@
               </select>
             </div>`;
           })()}
+          <div class="mb-3">
+            <div class="text-xs font-extrabold text-sub mb-2">تاريخ ${debt.direction === 'owed' ? 'الاستلام' : 'التسديد'}</div>
+            <input id="pay-date" type="date" value="${todayStr()}" max="${todayStr()}" class="w-full bg-soft-box rounded-2xl px-4 py-3 text-xs font-extrabold text-main focus:outline-none" style="-webkit-appearance:none;appearance:none;min-width:0;min-height:44px" />
+          </div>
           <input id="pay-note" type="text" placeholder="ملاحظة الدفعة (اختياري)" class="w-full bg-soft-box rounded-2xl px-4 py-3 text-xs font-bold text-main mb-4 focus:outline-none" />
           <button onclick="saveDebtPayment('${debtId}')" class="w-full accent-action-btn font-extrabold text-sm py-3.5 rounded-2xl">تأكيد الدفعة</button>
         </div>
@@ -4745,9 +4749,14 @@
         showToast(`أدخل مبلغاً بين 1 و ${formatNum(remaining)}`);
         return;
       }
+      const date = document.getElementById('pay-date').value || todayStr();
+      if (date > todayStr()) {
+        showToast('لا يمكن اختيار تاريخ لم يأتِ بعد');
+        return;
+      }
       const accEl = document.getElementById('pay-account');
       const accId = accEl ? accEl.value : '';
-      debt.payments.unshift({ id: 'pay-' + Date.now(), amount, date: todayStr(), note, accountId: accId || null });
+      debt.payments.unshift({ id: 'pay-' + Date.now(), amount, date, note, accountId: accId || null });
       if (accId) adjustAccountBalance(accId, debt.direction === 'owed' ? amount : -amount);
       const payId = debt.payments[0].id;
       if (debt.direction !== 'owed') {
@@ -4757,7 +4766,7 @@
           paymentMethod: accO ? accO.type : 'كاش', accountId: null,
           accountName: accO ? `${accO.name} (${accO.type})` : 'دفعة دين',
           note: (note ? note + ' • ' : '') + 'تسديد ' + debt.person,
-          date: todayStr(), recurring: false, profile: state.profile
+          date, recurring: false, profile: state.profile
         });
       }
       const accObj = state.accounts.find(a => a.id === accId);
@@ -4767,6 +4776,7 @@
         payId,
         title: (debt.direction === 'owed' ? 'استلام دفعة من ' : 'تسديد دفعة إلى ') + debt.person,
         amount,
+        date,
         accountId: accId || null,
         accountName: accObj ? `${accObj.name} (${accObj.type})` : '',
         direction: debt.direction
