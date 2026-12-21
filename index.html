@@ -391,11 +391,13 @@
     const STORAGE_KEY = 'masarifi_app_v4_data';
     const MAX_SAVED_THEMES = 20;
 
-    const todayStr = () => new Date().toISOString().split('T')[0];
+    // التاريخ بتوقيت الجهاز نفسه (وليس غرينتش)
+    const localDateStr = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const todayStr = () => localDateStr(new Date());
     const daysAgoStr = (days) => {
       const d = new Date();
       d.setDate(d.getDate() - days);
-      return d.toISOString().split('T')[0];
+      return localDateStr(d);
     };
 
     // مكتبة الرموز المصنفة لإضافة فئة جديدة أو زر سريع
@@ -2139,6 +2141,9 @@
                       </div>
                       <span class="text-xs font-extrabold text-muted w-9 text-left">${item.percent}%</span>
                     </div>
+                    ${item.cat.id === MIXED_CATEGORY_ID ? `
+                      <button onclick="openSplitMixedSheet()" class="w-full mt-3 tab-pill-active tactile-btn rounded-xl py-2.5 text-xs font-extrabold">حدّد النوع: قسط أو دين أو سلفة</button>
+                    ` : ''}
                   </div>
                 `).join('')}
               </div>
@@ -4492,6 +4497,7 @@
           };
         }
         showToast('تم تحديث البيانات');
+        syncDebtCategories();
         saveState();
         closeModal();
         render();
@@ -4643,6 +4649,93 @@
       `);
     }
 
+    // ---------- فئات مستقلة: أقساط / ديون / سلف ----------
+    const DEBT_CATEGORIES = {
+      installment: { id: 'cat-installment', name: 'أقساط', icon: '💳', color: '#5E35B1', bg: '#F0EBF9', limit: 0 },
+      debt: { id: 'cat-debt', name: 'ديون', icon: '🤝', color: '#C62828', bg: '#FDECEC', limit: 0 },
+      advance: { id: 'cat-advance', name: 'سلف', icon: '💰', color: '#EF8E00', bg: '#FFF4E0', limit: 0 }
+    };
+    const MIXED_CATEGORY_ID = 'cat-inst'; // الفئة القديمة «أقساط وسلفة»
+
+    function debtCategoryId(kind) {
+      const def = DEBT_CATEGORIES[kind] || DEBT_CATEGORIES.debt;
+      if (!state.categories.some(c => c.id === def.id)) state.categories.push({ ...def });
+      return def.id;
+    }
+
+    function guessDebtKind(text) {
+      const kinds = [[/قسط|[أا]قساط/, 'installment'], [/سلف/, 'advance'], [/دين|ديون/, 'debt']]
+        .filter(([re]) => re.test(text || '')).map(([, k]) => k);
+      return kinds.length === 1 ? kinds[0] : null;
+    }
+
+    // يوزّع الدفعات على فئاتها حسب نوع الدين المرتبط، وما لا يُعرف نوعه يبقى حتى يحدده المستخدم
+    function syncDebtCategories() {
+      const own = [MIXED_CATEGORY_ID, ...Object.values(DEBT_CATEGORIES).map(c => c.id)];
+      const kindByPayment = {};
+      state.debts.forEach(d => (d.payments || []).forEach(p => { kindByPayment[p.id] = d.kind || 'debt'; }));
+      let changed = false;
+      state.expenses.forEach(e => {
+        if (!own.includes(e.categoryId)) return;
+        const linked = kindByPayment[e.debtPayId || String(e.id).replace(/^exp-/, 'pay-d-')];
+        const kind = linked || (e.categoryId === MIXED_CATEGORY_ID ? guessDebtKind(e.note) : null);
+        if (!kind) return;
+        const id = debtCategoryId(kind);
+        if (e.categoryId !== id) { e.categoryId = id; changed = true; }
+      });
+      state.recurringTemplates.forEach(t => {
+        const kind = t.categoryId === MIXED_CATEGORY_ID && guessDebtKind(t.title);
+        if (kind) { t.categoryId = debtCategoryId(kind); changed = true; }
+      });
+      const mixed = state.categories.find(c => c.id === MIXED_CATEGORY_ID);
+      if (mixed && !(Number(mixed.limit) > 0) &&
+          ![...state.expenses, ...state.recurringTemplates].some(x => x.categoryId === MIXED_CATEGORY_ID)) {
+        state.categories = state.categories.filter(c => c !== mixed);
+        changed = true;
+      }
+      if (changed) saveState();
+    }
+
+    function openSplitMixedSheet() {
+      const list = getProfileExpenses().filter(e => e.categoryId === MIXED_CATEGORY_ID);
+      if (!list.length) { closeModal(); return; }
+      openModal(`
+        <div class="bottom-sheet-panel w-full max-w-[430px] rounded-t-[32px] sm:rounded-[32px] p-5 max-h-[88vh] overflow-y-auto">
+          <div class="sheet-handle w-10 h-1.5 bg-[var(--border-card)] rounded-full mx-auto mb-3 cursor-grab"></div>
+          <h2 class="text-base font-extrabold text-main text-right mb-1">حدّد نوع الدفعات القديمة</h2>
+          <p class="text-xs font-bold text-muted mb-3 leading-relaxed">هذه الدفعات سُجّلت تحت «أقساط وسلفة». اختر نوع كل واحدة لتنتقل إلى فئتها.</p>
+          <div class="space-y-2.5">
+            ${list.map(e => `
+              <div class="bg-soft-box rounded-2xl p-3.5">
+                <div class="flex items-center justify-between mb-2.5">
+                  <div>
+                    <div class="font-extrabold text-sm text-main">${e.note || 'بدون ملاحظة'}</div>
+                    <div class="text-[11px] font-bold text-muted mt-0.5">${formatShortDate(e.date)}</div>
+                  </div>
+                  <div class="font-extrabold text-sm text-main">${formatNum(e.amount)}</div>
+                </div>
+                <div class="grid grid-cols-3 gap-2">
+                  ${[['installment', 'قسط'], ['debt', 'دين'], ['advance', 'سلفة']].map(([k, label]) => `
+                    <button onclick="assignMixedExpense('${e.id}', '${k}')" class="card-soft tactile-btn py-2.5 text-xs font-extrabold text-main">${DEBT_CATEGORIES[k].icon} ${label}</button>
+                  `).join('')}
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `);
+    }
+
+    function assignMixedExpense(expId, kind) {
+      const e = state.expenses.find(x => x.id === expId);
+      if (!e) return;
+      e.categoryId = debtCategoryId(kind);
+      syncDebtCategories();
+      saveState();
+      render();
+      openSplitMixedSheet();
+    }
+
     function saveDebtPayment(debtId) {
       const debt = state.debts.find(d => d.id === debtId);
       const amount = Number(document.getElementById('pay-amount').value);
@@ -4658,12 +4751,9 @@
       if (accId) adjustAccountBalance(accId, debt.direction === 'owed' ? amount : -amount);
       const payId = debt.payments[0].id;
       if (debt.direction !== 'owed') {
-        if (!state.categories.find(c => c.id === 'cat-inst')) {
-          state.categories.push({ id: 'cat-inst', name: 'أقساط وسلفة', icon: '💳', color: '#6D7F6F', bg: '#EEF2EE', limit: 0 });
-        }
         const accO = state.accounts.find(a => a.id === accId);
         state.expenses.unshift({
-          id: 'exp-' + Date.now(), debtPayId: payId, amount, categoryId: 'cat-inst',
+          id: 'exp-' + Date.now(), debtPayId: payId, amount, categoryId: debtCategoryId(debt.kind),
           paymentMethod: accO ? accO.type : 'كاش', accountId: null,
           accountName: accO ? `${accO.name} (${accO.type})` : 'دفعة دين',
           note: (note ? note + ' • ' : '') + 'تسديد ' + debt.person,
@@ -5478,6 +5568,7 @@
         const R = convertOld(o);
         try { localStorage.setItem('masarifi_prev', JSON.stringify(state)); } catch (e) {}
         Object.assign(state, R);
+        syncDebtCategories();
         saveState(); closeModal(); render();
         showToast(`تم استيراد ${R.expenses.length} مصروف و${R.debts.length} دين`);
       } catch (e) {
@@ -5606,12 +5697,13 @@
     document.addEventListener('DOMContentLoaded', () => {
       initSwipeBackGesture();
       initInk();
+      syncDebtCategories();
       render();
       // استرجاع تلقائي إذا فُقدت بيانات localStorage وبقيت نسخة IndexedDB
       if (!localStorage.getItem(STORAGE_KEY)) {
         idbGet().then(raw => {
           if (raw) {
-            try { localStorage.setItem(STORAGE_KEY, raw); state = loadState(); render(); } catch (e) {}
+            try { localStorage.setItem(STORAGE_KEY, raw); state = loadState(); syncDebtCategories(); render(); } catch (e) {}
           }
         });
       }
