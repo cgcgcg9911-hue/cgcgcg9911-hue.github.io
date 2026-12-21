@@ -903,6 +903,15 @@
       } else if (item.type === 'income') {
         state.incomes = state.incomes.filter(i => i.id !== item.refId);
         if (item.accountId) adjustAccountBalance(item.accountId, -(Number(item.amount) || 0));
+      } else if (item.type === 'debt' && item.payId) {
+        const d = state.debts.find(x => x.id === item.refId);
+        if (d) {
+          const pay = (d.payments || []).find(x => x.id === item.payId);
+          if (pay) {
+            if (pay.accountId) adjustAccountBalance(pay.accountId, d.direction === 'owed' ? -pay.amount : pay.amount);
+            d.payments = d.payments.filter(x => x.id !== item.payId);
+          }
+        }
       } else if (item.type === 'debt') {
         state.debts = state.debts.filter(d => d.id !== item.refId);
       }
@@ -4447,6 +4456,18 @@
       const accId = accEl ? accEl.value : '';
       debt.payments.unshift({ id: 'pay-' + Date.now(), amount, date: todayStr(), note, accountId: accId || null });
       if (accId) adjustAccountBalance(accId, debt.direction === 'owed' ? amount : -amount);
+      const payId = debt.payments[0].id;
+      const accObj = state.accounts.find(a => a.id === accId);
+      recordActivity({
+        type: 'debt',
+        refId: debt.id,
+        payId,
+        title: (debt.direction === 'owed' ? 'استلام دفعة من ' : 'تسديد دفعة إلى ') + debt.person,
+        amount,
+        accountId: accId || null,
+        accountName: accObj ? `${accObj.name} (${accObj.type})` : '',
+        direction: debt.direction
+      });
       saveState();
       showToast('تم تسجيل الدفعة');
       openDebtActionSheet(debtId);
@@ -4465,6 +4486,7 @@
       const pay = debt.payments.find(p => p.id === payId);
       if (pay && pay.accountId) adjustAccountBalance(pay.accountId, debt.direction === 'owed' ? -pay.amount : pay.amount);
       debt.payments = debt.payments.filter(p => p.id !== payId);
+      state.activityLog.forEach(l => { if (l.payId === payId && !l.reverted) { l.reverted = true; l.title += ' (تم الرجوع)'; } });
       saveState();
       openDebtActionSheet(debtId);
       render();
