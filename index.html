@@ -4416,6 +4416,18 @@
           <div class="mb-3">
             <button type="button" onclick="appendTripleZero('pay-amount')" class="tab-pill-active tactile-btn font-extrabold text-xs px-3 py-1 rounded-full">+000</button>
           </div>
+          ${(() => {
+            const accs = getProfileAccounts();
+            const owe = debt.direction !== 'owed';
+            if (!accs.length) return '';
+            return `<div class="mb-3">
+              <div class="text-xs font-extrabold text-sub mb-2">${owe ? 'الدفع من حساب (أموالي)' : 'الإيداع في حساب (أموالي)'}</div>
+              <select id="pay-account" class="w-full bg-soft-box rounded-2xl px-4 py-3 text-xs font-extrabold text-main focus:outline-none">
+                ${accs.map(a => `<option value="${a.id}">${a.name} (${a.type}) — رصيد: ${formatNum(a.balance)} ${state.currency}</option>`).join('')}
+                <option value="">بدون التأثير على أي حساب</option>
+              </select>
+            </div>`;
+          })()}
           <input id="pay-note" type="text" placeholder="ملاحظة الدفعة (اختياري)" class="w-full bg-soft-box rounded-2xl px-4 py-3 text-xs font-bold text-main mb-4 focus:outline-none" />
           <button onclick="saveDebtPayment('${debtId}')" class="w-full accent-action-btn font-extrabold text-sm py-3.5 rounded-2xl">تأكيد الدفعة</button>
         </div>
@@ -4431,7 +4443,10 @@
         showToast(`أدخل مبلغاً بين 1 و ${formatNum(remaining)}`);
         return;
       }
-      debt.payments.unshift({ id: 'pay-' + Date.now(), amount, date: todayStr(), note });
+      const accEl = document.getElementById('pay-account');
+      const accId = accEl ? accEl.value : '';
+      debt.payments.unshift({ id: 'pay-' + Date.now(), amount, date: todayStr(), note, accountId: accId || null });
+      if (accId) adjustAccountBalance(accId, debt.direction === 'owed' ? amount : -amount);
       saveState();
       showToast('تم تسجيل الدفعة');
       openDebtActionSheet(debtId);
@@ -4442,15 +4457,13 @@
       const debt = state.debts.find(d => d.id === debtId);
       const remaining = getDebtRemaining(debt);
       if (remaining <= 0) return;
-      debt.payments.unshift({ id: 'pay-' + Date.now(), amount: remaining, date: todayStr(), note: 'تسديد كامل' });
-      saveState();
-      closeModal();
-      showToast('تم التسديد بالكامل ✓');
-      render();
+      openRecordPaymentModal(debtId, remaining);
     }
 
     function deleteDebtPayment(debtId, payId) {
       const debt = state.debts.find(d => d.id === debtId);
+      const pay = debt.payments.find(p => p.id === payId);
+      if (pay && pay.accountId) adjustAccountBalance(pay.accountId, debt.direction === 'owed' ? -pay.amount : pay.amount);
       debt.payments = debt.payments.filter(p => p.id !== payId);
       saveState();
       openDebtActionSheet(debtId);
