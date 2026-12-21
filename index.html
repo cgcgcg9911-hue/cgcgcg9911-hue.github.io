@@ -182,55 +182,44 @@
       color: var(--accent-green);
     }
 
-    /* مؤشر السحب البصري 1:1 من الحافة اليمنى مع ظل ناعم */
-    #swipe-edge-indicator {
-      position: absolute;
-      top: 50%;
-      right: 0;
-      transform: translate(100%, -50%);
-      width: 38px;
-      height: 82px;
-      background: var(--bg-pill);
-      color: var(--accent-green);
-      border-radius: 26px 0 0 26px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      box-shadow: -6px 0 20px rgba(0, 0, 0, 0.14);
-      z-index: 45;
-      pointer-events: none;
-      opacity: 0;
-    }
-
     /* النوافذ المنبثقة والسحب للأسفل للإغلاق */
     .bottom-sheet-backdrop {
       background: var(--sheet-backdrop);
-      backdrop-filter: blur(3px);
-      animation: fadeIn 0.2s ease-out;
     }
     .bottom-sheet-panel {
       background-color: var(--bg-card);
       color: var(--text-main);
-      animation: slideUp 0.26s cubic-bezier(0.22, 1, 0.36, 1);
       will-change: transform;
       touch-action: pan-y;
-    }
-
-    .chart-arc {
-      transition: stroke-dasharray 0.32s cubic-bezier(0.22, 1, 0.36, 1), stroke-dashoffset 0.32s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
     .progress-bar-fill {
       transition: width 0.32s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.25s ease-out;
     }
 
+    /* حركة شريط التنقل: الحبّة تتمدد من منتصفها */
+    #bottom-nav .nav-pill, .page-ghost .nav-pill { position: relative; background: transparent !important; }
+    .nav-pill > svg, .nav-pill > i { position: relative; z-index: 1; }
+    .nav-pill::before { content: ""; position: absolute; inset: 0; border-radius: 999px; background: var(--bg-pill); opacity: 0; transform: scaleX(0.35); transition: opacity 0.1s linear, transform 0s linear 0.1s; }
+    .nav-pill.tab-pill-active::before { opacity: 1; transform: scaleX(1); transition: opacity 0.05s linear, transform 0.2s cubic-bezier(0.2, 0.6, 0.2, 1); }
+
+    /* موجة اللمس داخل الأزرار */
+    .ink { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; pointer-events: none; z-index: 0; }
+    .ink > b { position: absolute; border-radius: 50%; background: currentColor; opacity: 0.14; transform: translate(-50%, -50%) scale(0); animation: inkGrow 0.225s cubic-bezier(0.4, 0, 0.2, 1) forwards; }
+    .ink.out { opacity: 0; transition: opacity 0.15s linear; }
+    @keyframes inkGrow { to { transform: translate(-50%, -50%) scale(1); } }
+
+    /* نسخة الصفحة المؤقتة أثناء الانزلاق */
+    .page-ghost { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg-app); padding-top: env(safe-area-inset-top, 0px); overflow: hidden; pointer-events: none; will-change: transform; }
+    .page-ghost .ghost-nav { position: absolute; bottom: 0; left: 0; right: 0; background-color: var(--nav-bg); border-top: 1px solid var(--border-card); z-index: 40; padding-bottom: env(safe-area-inset-bottom, 6px); }
+    #main-view { background: var(--bg-app); }
+    .app-shell.sliding #bottom-nav { backdrop-filter: none; }
+    .donut-emoji { position: absolute; font-size: 13px; line-height: 1; transform: translate(-50%, -50%); pointer-events: none; }
+    #toast { animation: fadeIn 0.2s ease-out; }
+
     @keyframes fadeIn {
       from { opacity: 0; }
       to { opacity: 1; }
-    }
-    @keyframes slideUp {
-      from { transform: translateY(100%); }
-      to { transform: translateY(0); }
     }
     @keyframes pulseMic {
       0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(120, 200, 124, 0.55); }
@@ -255,7 +244,7 @@
         box-shadow: none !important;
         background: #FFFFFF !important;
       }
-      .no-print, #bottom-nav, #floating-actions, #floating-debt-btn, #floating-goal-btn, #toast, #swipe-edge-indicator {
+      .no-print, #bottom-nav, #floating-actions, #floating-debt-btn, #floating-goal-btn, #toast {
         display: none !important;
       }
       .scroll-area {
@@ -316,11 +305,6 @@
     <div id="toast" class="fixed top-5 left-1/2 -translate-x-1/2 z-[120] hidden max-w-[380px] w-[88%] bg-[#1B261C] text-white text-xs font-extrabold px-4 py-3 rounded-2xl shadow-2xl flex items-center justify-between gap-3 border border-white/10">
       <span id="toast-msg">تم الحفظ بنجاح</span>
       <i data-lucide="check-circle-2" class="w-4 h-4 text-[#76D27B] shrink-0"></i>
-    </div>
-
-    <!-- مؤشر السحب البصري من الحافة اليمنى -->
-    <div id="swipe-edge-indicator">
-      <i data-lucide="chevron-left" class="w-5 h-5"></i>
     </div>
 
     <!-- Main Scrollable View (Immediate Render, Zero Skeleton Delay) -->
@@ -536,7 +520,7 @@
     let customStartDate = daysAgoStr(14);
     let customEndDate = todayStr();
 
-    let analyticsFilter = '30days';
+    let analyticsFilter = 'last30';
     let analyticsSubView = 'charts'; // 'charts' | 'log'
     let logFilterType = 'all'; // 'all' | 'expense' | 'transfer' | 'income' | 'debt'
     let includeExtrasInReport = false;
@@ -717,28 +701,189 @@
       window._toastTimer = setTimeout(() => toast.classList.add('hidden'), 2800);
     }
 
-    function animateFastCounters() {
-      const els = document.querySelectorAll('[data-count-target]');
-      els.forEach(el => {
-        const target = Number(el.dataset.countTarget) || 0;
-        const prefix = el.dataset.countPrefix || '';
-        const duration = 280;
-        const startTime = performance.now();
+    // ==========================================
+    // نظام الحركة — الأزمنة مقاسة من الفيديو المرجعي إطاراً بإطار
+    // ==========================================
+    const MOTION = {
+      count: 420, donut: 900, item: 220, stagger: 45, rise: 16,
+      page: 300, pageEase: 'cubic-bezier(0.3, 0.3, 0.1, 1)',
+      sheetIn: 250, sheetInEase: 'cubic-bezier(0, 0, 0.2, 1)',
+      sheetOut: 200, sheetOutEase: 'cubic-bezier(0.8, 0, 1, 1)',
+      fab: 200
+    };
+    const motionOff = () => !Element.prototype.animate || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+    const easeOut3 = p => 1 - Math.pow(1 - p, 3);
 
-        function step(now) {
-          const elapsed = now - startTime;
-          const progress = Math.min(1, elapsed / duration);
-          const eased = 1 - Math.pow(1 - progress, 3);
-          const currentVal = Math.round(target * eased);
-          el.textContent = prefix + formatNum(currentVal);
-          if (progress < 1) {
-            requestAnimationFrame(step);
-          } else {
-            el.textContent = prefix + formatNum(target);
-          }
-        }
-        requestAnimationFrame(step);
+    function tween(duration, onStep) {
+      const t0 = performance.now();
+      onStep(0);
+      const step = now => {
+        const p = Math.min(1, Math.max(0, (now - t0) / duration));
+        onStep(p);
+        if (p < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    }
+
+    // عدّ الأرقام: من الصفر عند دخول الشاشة، ومن القيمة السابقة عند تغيّرها
+    function animateCounters(root, fromValues) {
+      root.querySelectorAll('[data-count-target]').forEach((el, i) => {
+        const target = Number(el.dataset.countTarget) || 0;
+        const from = fromValues ? (fromValues[i] ?? target) : 0;
+        if (from === target) return;
+        const prefix = el.dataset.countPrefix || '';
+        tween(MOTION.count, p => {
+          el.textContent = prefix + formatNum(p < 1 ? Math.round(from + (target - from) * easeOut3(p)) : target);
+        });
       });
+    }
+
+    // رسم الدائرة كقوس واحد يدور حتى يكتمل
+    function animateDonut(root) {
+      const arcs = [...root.querySelectorAll('.chart-arc')].map(el => {
+        const [len, full] = el.getAttribute('stroke-dasharray').split(' ').map(Number);
+        return { el, len, full, start: -Number(el.getAttribute('stroke-dashoffset')) };
+      });
+      if (!arcs.length) return;
+      tween(MOTION.donut, p => {
+        const head = easeOut3(p) * arcs[0].full;
+        arcs.forEach(a => {
+          const visible = p < 1 ? Math.max(0, Math.min(a.len, head - a.start)) : a.len;
+          a.el.setAttribute('stroke-dasharray', visible + ' ' + a.full);
+        });
+      });
+      root.querySelectorAll('.donut-emoji').forEach(el =>
+        el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, delay: MOTION.donut - 50, fill: 'backwards' }));
+    }
+
+    // دخول البطاقات واحدة تلو الأخرى مع ارتفاع خفيف
+    function animateEntrance(main) {
+      const items = [];
+      const collect = parent => [...parent.children].forEach(el => {
+        if (el.tagName === 'HEADER' || el.hasAttribute('data-still')) return;
+        const isGroup = !el.classList.contains('card-soft') &&
+          (el.tagName === 'SECTION' || /(^|\s)space-y-/.test(el.className)) && el.children.length > 1;
+        if (isGroup) collect(el); else items.push(el);
+      });
+      collect(main);
+      const bottom = main.getBoundingClientRect().bottom;
+      items.map(el => [el, el.getBoundingClientRect()])
+        .filter(([, r]) => r.height > 0 && r.top < bottom)
+        .forEach(([el], i) => el.animate(
+          [{ opacity: 0, transform: `translateY(${MOTION.rise}px)` }, { opacity: 1, transform: 'translateY(0)' }],
+          { duration: MOTION.item, delay: 40 + i * MOTION.stagger, easing: 'ease-out', fill: 'backwards' }));
+      main.querySelectorAll('.progress-bar-fill').forEach(el =>
+        el.animate([{ width: '0%' }, { width: el.style.width }], { duration: MOTION.count, easing: 'cubic-bezier(0.33, 1, 0.68, 1)' }));
+    }
+
+    function animateFab() {
+      ['floating-debt-btn', 'floating-goal-btn'].forEach(id => {
+        const box = document.getElementById(id);
+        if (box.classList.contains('hidden')) return;
+        box.firstElementChild.animate(
+          [{ transform: 'scale(0) rotate(-45deg)' }, { transform: 'scale(1) rotate(0deg)' }],
+          { duration: MOTION.fab, delay: 50, easing: 'ease-out', fill: 'backwards' });
+      });
+    }
+
+    // ---- انزلاق الصفحات: نسخة من الصفحة الأخرى تتحرك معها ----
+    function makeGhost(tab, html, scrollTop) {
+      const shell = document.getElementById('app');
+      const ghost = document.createElement('div');
+      ghost.className = 'page-ghost';
+      const view = document.createElement('main');
+      view.className = 'scroll-area px-4 pt-3';
+      view.innerHTML = html;
+      ghost.appendChild(view);
+      const addCopy = (id, cls) => {
+        const c = document.getElementById(id).cloneNode(true);
+        c.classList.remove('hidden');
+        if (cls) c.classList.add(cls);
+        if (id !== 'bottom-nav') c.style.bottom = getComputedStyle(document.getElementById(id)).bottom;
+        ghost.appendChild(c);
+        return c;
+      };
+      if (!isSubPage(tab)) {
+        const nav = addCopy('bottom-nav', 'ghost-nav');
+        nav.querySelectorAll('.nav-btn').forEach(b => {
+          const on = b.dataset.tab === tab;
+          b.classList.toggle('text-accent', on);
+          b.classList.toggle('text-muted', !on);
+          b.querySelector('.nav-pill').classList.toggle('tab-pill-active', on);
+        });
+      }
+      const fab = { expenses: 'floating-actions', savings: 'floating-goal-btn', debts: 'floating-debt-btn' }[tab];
+      if (fab) addCopy(fab);
+      ghost.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
+      shell.insertBefore(ghost, document.getElementById('main-view'));
+      lucide.createIcons();
+      view.scrollTop = scrollTop || 0;
+      return ghost;
+    }
+
+    function livePageParts() {
+      return ['main-view', 'bottom-nav', 'floating-actions', 'floating-debt-btn', 'floating-goal-btn']
+        .map(id => document.getElementById(id)).filter(el => !el.classList.contains('hidden'));
+    }
+
+    let slideCleanup = null;
+    function finishSlide() { if (slideCleanup) slideCleanup(); }
+
+    // push: الجديدة تدخل من اليسار فوق القديمة — pop: العكس
+    function slidePages(ghost, kind) {
+      const main = document.getElementById('main-view');
+      const shell = document.getElementById('app');
+      const opt = { duration: MOTION.page, easing: MOTION.pageEase, fill: 'both' };
+      const run = (el, from, to) => el.animate([{ transform: `translateX(${from}px)` }, { transform: `translateX(${to}px)` }], opt);
+      const w = shell.clientWidth;
+      const push = kind === 'push';
+      ghost.style.zIndex = push ? 1 : 60;
+      if (push) main.style.zIndex = 2;
+      shell.classList.add('sliding');
+      const anims = livePageParts().map(el => run(el, push ? -w : w / 3, 0));
+      anims.push(run(ghost, 0, push ? w / 3 : -w));
+      const done = () => {
+        if (slideCleanup !== done) return;
+        slideCleanup = null;
+        clearTimeout(timer);
+        anims.forEach(a => a.cancel());
+        ghost.remove();
+        main.style.zIndex = '';
+        shell.classList.remove('sliding');
+      };
+      const timer = setTimeout(done, MOTION.page + 20);
+      slideCleanup = done;
+    }
+
+    // ---- موجة اللمس ----
+    function initInk() {
+      const root = document.getElementById('app');
+      let pending = null, sx = 0, sy = 0;
+      const splash = (btn, x, y) => {
+        const host = btn.querySelector(':scope > .nav-pill') || btn;
+        if (!host.isConnected || host.querySelector(':scope > .ink')) return;
+        if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+        const r = host.getBoundingClientRect();
+        const px = Math.max(0, Math.min(r.width, x - r.left)), py = Math.max(0, Math.min(r.height, y - r.top));
+        const size = 2 * Math.hypot(Math.max(px, r.width - px), Math.max(py, r.height - py));
+        const ink = document.createElement('span');
+        ink.className = 'ink';
+        ink.innerHTML = `<b style="left:${px}px;top:${py}px;width:${size}px;height:${size}px"></b>`;
+        host.appendChild(ink);
+        setTimeout(() => ink.classList.add('out'), 240);
+        setTimeout(() => ink.remove(), 400);
+      };
+      const flush = () => { if (pending) { clearTimeout(pending.t); const q = pending; pending = null; splash(q.btn, sx, sy); } };
+      root.addEventListener('pointerdown', e => {
+        const btn = e.target.closest('button');
+        if (!btn || btn.disabled || motionOff()) return;
+        sx = e.clientX; sy = e.clientY;
+        pending = { btn, t: setTimeout(flush, 70) };
+      }, { passive: true });
+      const drop = () => { if (pending) { clearTimeout(pending.t); pending = null; } };
+      root.addEventListener('pointermove', e => { if (Math.hypot(e.clientX - sx, e.clientY - sy) > 8) drop(); }, { passive: true });
+      root.addEventListener('pointercancel', drop, { passive: true });
+      root.addEventListener('click', flush, true);
     }
 
     function getCategory(id) {
@@ -910,6 +1055,7 @@
           if (pay) {
             if (pay.accountId) adjustAccountBalance(pay.accountId, d.direction === 'owed' ? -pay.amount : pay.amount);
             d.payments = d.payments.filter(x => x.id !== item.payId);
+            state.expenses = state.expenses.filter(x => x.debtPayId !== item.payId);
           }
         }
       } else if (item.type === 'debt') {
@@ -967,21 +1113,41 @@
       return SUB_PAGES.includes(tabName);
     }
 
+    const scrollMemo = {};
+
+    // ينفّذ تغيير الصفحة ثم يحرّكها حسب نوع الانتقال
+    function navigateTo(change, kind) {
+      finishSlide();
+      const main = document.getElementById('main-view');
+      const from = currentTab;
+      const slide = (kind === 'push' || kind === 'pop') && !motionOff();
+      scrollMemo[from] = main.scrollTop;
+      const ghost = slide ? makeGhost(from, main.innerHTML, main.scrollTop) : null;
+      change();
+      main.style.transition = 'none';
+      main.style.transform = '';
+      main.style.boxShadow = 'none';
+      render(kind);
+      main.scrollTop = kind === 'pop' ? (scrollMemo[currentTab] || 0) : 0;
+      if (ghost) slidePages(ghost, kind);
+      if (!motionOff() && kind !== 'pop') animateFab();
+    }
+
     function switchTab(tab, pushHistory = true) {
-      if (tab === 'theme-studio') {
-        draftThemeSlots = JSON.parse(JSON.stringify(state.activeCustomTheme.slots));
-      }
-      if (MAIN_TABS.includes(tab)) {
-        navigationStack = [tab];
-      } else if (pushHistory && navigationStack[navigationStack.length - 1] !== tab) {
-        navigationStack.push(tab);
-      }
-      currentTab = tab;
-      render();
-      const mainView = document.getElementById('main-view');
-      mainView.style.transform = 'translateX(0px)';
-      mainView.style.boxShadow = 'none';
-      mainView.scrollTop = 0;
+      const from = currentTab;
+      const toMain = MAIN_TABS.includes(tab);
+      const kind = from === tab ? 'same' : !toMain ? 'push' : isSubPage(from) ? 'pop' : 'tab';
+      navigateTo(() => {
+        if (tab === 'theme-studio') {
+          draftThemeSlots = JSON.parse(JSON.stringify(state.activeCustomTheme.slots));
+        }
+        if (toMain) {
+          navigationStack = [tab];
+        } else if (pushHistory && navigationStack[navigationStack.length - 1] !== tab) {
+          navigationStack.push(tab);
+        }
+        currentTab = tab;
+      }, kind);
     }
 
     function goBack() {
@@ -991,13 +1157,10 @@
         return;
       }
       if (navigationStack.length > 1) {
-        navigationStack.pop();
-        const prev = navigationStack[navigationStack.length - 1];
-        currentTab = prev;
-        render();
-        const mainView = document.getElementById('main-view');
-        mainView.style.transform = 'translateX(0px)';
-        mainView.style.boxShadow = 'none';
+        navigateTo(() => {
+          navigationStack.pop();
+          currentTab = navigationStack[navigationStack.length - 1];
+        }, 'pop');
       } else if (!MAIN_TABS.includes(currentTab)) {
         switchTab('expenses');
       }
@@ -1008,83 +1171,85 @@
       switchTab('category-detail');
     }
 
+    // السحب للرجوع: الصفحة تتبع الإصبع والصفحة السابقة تظهر تحتها
     function initSwipeBackGesture() {
       const appShell = document.getElementById('app');
       const mainView = document.getElementById('main-view');
-      const indicator = document.getElementById('swipe-edge-indicator');
+      let startX = 0, startY = 0, dx = 0, lastX = 0, lastT = 0, speed = 0;
+      let armed = false, under = null, parts = [];
 
-      let startX = 0;
-      let startY = 0;
-      let currentDeltaX = 0;
-      let isSwipingBack = false;
+      const place = x => {
+        const w = appShell.clientWidth;
+        parts.forEach(el => { el.style.transform = `translateX(${-x}px)`; });
+        under.style.transform = `translateX(${(w - x) / 3}px)`;
+      };
+      const reset = () => {
+        parts.forEach(el => { el.style.transition = ''; el.style.transform = ''; });
+        mainView.style.zIndex = '';
+        if (under) under.remove();
+        under = null;
+        parts = [];
+      };
 
       appShell.addEventListener('touchstart', (e) => {
-        if (!isSubPage(currentTab)) return;
-        const modalRoot = document.getElementById('modal-root');
-        if (!modalRoot.classList.contains('hidden')) return;
-        if (e.touches.length !== 1) return;
-
-        const rect = appShell.getBoundingClientRect();
-        const touchX = e.touches[0].clientX;
-        const touchY = e.touches[0].clientY;
-        const distanceFromRightEdge = rect.right - touchX;
-
-        if (distanceFromRightEdge >= 0 && distanceFromRightEdge <= 56) {
-          startX = touchX;
-          startY = touchY;
-          currentDeltaX = 0;
-          isSwipingBack = true;
-          mainView.style.transition = 'none';
-        }
+        if (under || !isSubPage(currentTab) || e.touches.length !== 1) return;
+        if (!document.getElementById('modal-root').classList.contains('hidden')) return;
+        const t = e.touches[0];
+        const fromEdge = appShell.getBoundingClientRect().right - t.clientX;
+        if (fromEdge < 0 || fromEdge > 56) return;
+        finishSlide();
+        armed = true;
+        startX = lastX = t.clientX;
+        startY = t.clientY;
+        lastT = e.timeStamp;
+        dx = speed = 0;
       }, { passive: true });
 
       appShell.addEventListener('touchmove', (e) => {
-        if (!isSwipingBack) return;
-        const touchX = e.touches[0].clientX;
-        const touchY = e.touches[0].clientY;
-
-        const deltaX = startX - touchX;
-        const deltaY = Math.abs(touchY - startY);
-
-        if (deltaY > 65 && deltaX < 25) {
-          isSwipingBack = false;
-          mainView.style.transform = 'translateX(0px)';
-          mainView.style.boxShadow = 'none';
-          indicator.style.opacity = '0';
-          return;
+        if (!armed) return;
+        const t = e.touches[0];
+        const moved = startX - t.clientX;
+        if (!under) {
+          if (Math.abs(t.clientY - startY) > 12 && moved < 12) { armed = false; return; }
+          if (moved < 8) return;
+          const prev = navigationStack.length > 1 ? navigationStack[navigationStack.length - 2] : 'expenses';
+          under = makeGhost(prev, viewHTML(prev), scrollMemo[prev]);
+          under.style.zIndex = 1;
+          mainView.style.zIndex = 2;
+          parts = livePageParts();
+          parts.forEach(el => { el.style.transition = 'none'; });
         }
-
-        if (deltaX > 0) {
-          currentDeltaX = Math.min(deltaX, 340);
-          mainView.style.transform = `translateX(-${currentDeltaX}px)`;
-          mainView.style.boxShadow = '12px 0 28px rgba(0, 0, 0, 0.14)';
-          const progress = Math.min(1, currentDeltaX / 110);
-          indicator.style.opacity = String(progress);
-          indicator.style.transform = `translate(${100 - progress * 100}%, -50%)`;
-        }
+        dx = Math.max(0, Math.min(appShell.clientWidth, moved));
+        if (e.timeStamp > lastT) speed = (lastX - t.clientX) / (e.timeStamp - lastT);
+        lastX = t.clientX;
+        lastT = e.timeStamp;
+        place(dx);
       }, { passive: true });
 
-      appShell.addEventListener('touchend', () => {
-        if (!isSwipingBack) return;
-        isSwipingBack = false;
-        mainView.style.transition = 'transform 0.24s cubic-bezier(0.22, 1, 0.36, 1)';
-        indicator.style.transition = 'all 0.2s ease-out';
-        indicator.style.opacity = '0';
-        indicator.style.transform = 'translate(100%, -50%)';
-
-        if (currentDeltaX >= 95) {
-          mainView.style.transform = 'translateX(-100%)';
-          setTimeout(() => {
-            mainView.style.transition = 'none';
-            mainView.style.transform = 'translateX(0px)';
-            mainView.style.boxShadow = 'none';
-            goBack();
-          }, 180);
-        } else {
-          mainView.style.transform = 'translateX(0px)';
-          mainView.style.boxShadow = 'none';
-        }
-      });
+      const end = (cancelled) => {
+        if (!armed) return;
+        armed = false;
+        if (!under) return;
+        const w = appShell.clientWidth;
+        const commit = !cancelled && speed > -0.3 && (dx >= 95 || speed > 0.5);
+        const target = commit ? w : 0;
+        const ms = motionOff() ? 0 : Math.max(120, MOTION.page * Math.abs(target - dx) / w);
+        [...parts, under].forEach(el => { el.style.transition = `transform ${ms}ms ${MOTION.pageEase}`; });
+        place(target);
+        const busy = under;
+        setTimeout(() => {
+          if (under !== busy) return;
+          if (commit) {
+            if (navigationStack.length > 1) navigationStack.pop(); else navigationStack = ['expenses'];
+            currentTab = navigationStack[navigationStack.length - 1];
+            render('pop');
+            mainView.scrollTop = scrollMemo[currentTab] || 0;
+          }
+          reset();
+        }, ms + 16);
+      };
+      appShell.addEventListener('touchend', () => end(false));
+      appShell.addEventListener('touchcancel', () => end(true));
     }
 
     function initSheetDragToDismiss(panel) {
@@ -1118,10 +1283,7 @@
         dragging = false;
         panel.style.transition = 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)';
         if (deltaY > 110) {
-          panel.style.transform = 'translateY(100%)';
-          setTimeout(() => {
-            closeModal();
-          }, 170);
+          closeModal();
         } else {
           panel.style.transform = 'translateY(0px)';
         }
@@ -1166,34 +1328,49 @@
     // 5. بناء الشاشات (Render Views)
     // ==========================================
     function syncThemeColor() { try { const c = getComputedStyle(document.documentElement).getPropertyValue("--bg-app").trim(); const m = document.querySelector('meta[name="theme-color"]'); if (m && c) m.setAttribute("content", c); } catch (e) {} }
-    function render() {
+    function viewHTML(tab) {
+      switch (tab) {
+        case 'expenses': return renderExpensesView();
+        case 'my-money': return renderMyMoneyView();
+        case 'debts': return renderDebtsView();
+        case 'income': return renderIncomeView();
+        case 'analytics': return renderAnalyticsView();
+        case 'budget': return renderBudgetView();
+        case 'category-detail': return renderCategoryDetailView();
+        case 'savings': return renderSavingsView();
+        case 'assistant': return renderAssistantView();
+        case 'settings': return renderSettingsView();
+        case 'theme-studio': return renderThemeStudioView();
+        case 'manage-categories': return renderManageCategoriesView();
+        case 'recurring-expenses': return renderRecurringView();
+        case 'screen-guide': return renderScreenGuideView();
+        case 'support': return renderSupportView();
+        case 'pdf-preview': return renderPdfPreviewView();
+        default: return renderExpensesView();
+      }
+    }
+
+    let lastViewKey = '';
+    function render(kind) {
+      finishSlide();
       syncThemeColor();
       applyThemeAndCustomPalette();
       updateNavigationUI();
       const main = document.getElementById('main-view');
+      const viewKey = [currentTab, state.profile, analyticsSubView, analyticsFilter, expenseFilter, logFilterType, customStartDate, customEndDate].join('|');
+      const sameView = viewKey === lastViewKey;
+      const before = sameView ? [...main.querySelectorAll('[data-count-target]')].map(el => Number(el.dataset.countTarget) || 0) : null;
+      lastViewKey = viewKey;
 
-      switch (currentTab) {
-        case 'expenses': main.innerHTML = renderExpensesView(); break;
-        case 'my-money': main.innerHTML = renderMyMoneyView(); break;
-        case 'debts': main.innerHTML = renderDebtsView(); break;
-        case 'income': main.innerHTML = renderIncomeView(); break;
-        case 'analytics': main.innerHTML = renderAnalyticsView(); break;
-        case 'budget': main.innerHTML = renderBudgetView(); break;
-        case 'category-detail': main.innerHTML = renderCategoryDetailView(); break;
-        case 'savings': main.innerHTML = renderSavingsView(); break;
-        case 'assistant': main.innerHTML = renderAssistantView(); break;
-        case 'settings': main.innerHTML = renderSettingsView(); break;
-        case 'theme-studio': main.innerHTML = renderThemeStudioView(); break;
-        case 'manage-categories': main.innerHTML = renderManageCategoriesView(); break;
-        case 'recurring-expenses': main.innerHTML = renderRecurringView(); break;
-        case 'screen-guide': main.innerHTML = renderScreenGuideView(); break;
-        case 'support': main.innerHTML = renderSupportView(); break;
-        case 'pdf-preview': main.innerHTML = renderPdfPreviewView(); break;
-        default: main.innerHTML = renderExpensesView();
-      }
-
+      main.innerHTML = viewHTML(currentTab);
       lucide.createIcons();
-      animateFastCounters();
+      if (motionOff() || kind === 'pop') return;
+      if (sameView) { animateCounters(main, before); return; }
+      // الصفحات الفرعية تدخل بالانزلاق وحده، وتفاصيل الفئة تتدرّج أيضاً كما في الفيديو
+      if (kind === 'push' && currentTab !== 'category-detail') return;
+      animateCounters(main);
+      animateDonut(main);
+      animateEntrance(main);
     }
 
     // ---------- 5.1 الشاشة الرئيسية: المصاريف (بدون أيقونة داخلية وبدون قائمة المعاملات المنقولة للسجل) ----------
@@ -1307,7 +1484,7 @@
             <div class="flex items-center justify-between text-xs pt-0.5">
               <div>
                 <span class="text-sub font-extrabold">باقي </span>
-                <span class="font-extrabold ${remainingBudget < 0 ? 'text-[#E53935]' : 'text-accent'}">${formatNum(remainingBudget)} ${state.currency}</span>
+                <span class="font-extrabold ${remainingBudget < 0 ? 'text-[#E53935]' : 'text-accent'}"><span data-count-target="${remainingBudget}">${formatNum(remainingBudget)}</span> ${state.currency}</span>
               </div>
               <div class="text-sub font-extrabold">
                 الميزانية ${formatNum(state.monthlyBudget)}
@@ -1755,18 +1932,8 @@
       let filtered = allExps;
       let periodTitle = 'تقرير آخر 30 يوم';
 
-      if (analyticsFilter === 'month') {
-        filtered = allExps.filter(e => {
-          const d = new Date(e.date);
-          return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
-        });
-        periodTitle = 'تقرير هذا الشهر';
-      } else if (analyticsFilter === '30days') {
-        filtered = allExps.filter(e => (now - new Date(e.date)) / (1000 * 60 * 60 * 24) <= 30);
-        periodTitle = 'تقرير آخر 30 يوم';
-      } else {
-        periodTitle = 'تقرير كل الفترات';
-      }
+      filtered = allExps.filter(e => isDateInPeriod(e.date, analyticsFilter));
+      periodTitle = 'تقرير ' + getPeriodLabel(analyticsFilter);
 
       const total = filtered.reduce((s, e) => s + Number(e.amount), 0);
       const cashTotal = filtered.filter(e => e.paymentMethod === 'كاش').reduce((s, e) => s + Number(e.amount), 0);
@@ -1797,9 +1964,14 @@
       const radius = 54;
       const circumference = 2 * Math.PI * radius;
 
+      let donutEmojis = '';
       const donutSegments = catBreakdown.map(item => {
         const strokeDasharray = `${(item.percent / 100) * circumference} ${circumference}`;
         const strokeDashoffset = -((cumulativePercent / 100) * circumference);
+        const mid = (cumulativePercent + item.percent / 2) / 100 * 2 * Math.PI;
+        if (item.percent >= 8) {
+          donutEmojis += `<span class="donut-emoji" style="left:${(75 + radius * Math.sin(mid)) / 1.5}%;top:${(75 - radius * Math.cos(mid)) / 1.5}%">${item.cat.icon}</span>`;
+        }
         cumulativePercent += item.percent;
         return `
           <circle class="chart-arc" cx="75" cy="75" r="${radius}" fill="transparent"
@@ -1835,7 +2007,7 @@
         </header>
 
         <!-- تبديل بين التحليل البياني وقسم «السجل» الشامل -->
-        <div class="bg-soft-box p-1 rounded-2xl grid grid-cols-2 gap-1 text-xs font-extrabold mb-4">
+        <div data-still class="bg-soft-box p-1 rounded-2xl grid grid-cols-2 gap-1 text-xs font-extrabold mb-4">
           <button onclick="analyticsSubView = 'charts'; render();" class="py-2 rounded-xl tactile-btn ${analyticsSubView === 'charts' ? 'card-soft text-main shadow-sm' : 'text-sub'}">
             📊 الرسوم والتحليل
           </button>
@@ -1916,16 +2088,13 @@
           </section>
         ` : `
           <!-- Period Selector -->
-          <div class="mb-4">
-            <div class="relative w-full">
-              <select onchange="changeAnalyticsFilter(this.value)" class="w-full appearance-none tab-pill-active font-extrabold text-sm text-center py-3 rounded-2xl cursor-pointer focus:outline-none">
-                <option value="30days" ${analyticsFilter === '30days' ? 'selected' : ''}>آخر 30 يوم</option>
-                <option value="month" ${analyticsFilter === 'month' ? 'selected' : ''}>هذا الشهر</option>
-                <option value="all" ${analyticsFilter === 'all' ? 'selected' : ''}>كل الفترات</option>
-              </select>
-              <i data-lucide="calendar" class="w-4 h-4 text-accent absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none"></i>
-              <i data-lucide="chevron-down" class="w-4 h-4 text-accent absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none"></i>
-            </div>
+          <div data-still class="mb-4">
+            <button onclick="openPeriodPickerSheet('analytics')" class="w-full tab-pill-active font-extrabold text-sm py-3 rounded-2xl tactile-btn flex items-center justify-between px-4">
+              <i data-lucide="calendar" class="w-4 h-4 text-accent"></i>
+              <span>${getPeriodLabel(analyticsFilter)}</span>
+              <i data-lucide="chevron-down" class="w-4 h-4 text-accent"></i>
+            </button>
+
           </div>
 
           <!-- Donut Chart Card -->
@@ -1937,6 +2106,7 @@
                   <circle cx="75" cy="75" r="${radius}" fill="transparent" stroke="var(--bg-soft)" stroke-width="22" />
                   ${total > 0 ? donutSegments : ''}
                 </svg>
+                ${total > 0 ? donutEmojis : ''}
                 <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
                   <span class="text-xs font-extrabold text-muted">المجموع</span>
                   <span data-count-target="${total}" class="text-xl font-extrabold text-main mt-0.5">${formatNum(total)}</span>
@@ -3357,17 +3527,46 @@
     // ==========================================
     // 6. النوافذ المنبثقة (Modals & Bottom Sheets)
     // ==========================================
+    let lastSheetTitle = '';
     function openModal(html) {
       const root = document.getElementById('modal-root');
+      const wasOpen = !root.classList.contains('hidden');
       root.innerHTML = html;
       root.classList.remove('hidden');
       lucide.createIcons();
       const panel = root.querySelector('.bottom-sheet-panel');
       initSheetDragToDismiss(panel);
+      const title = (root.querySelector('h2') || {}).textContent || '';
+      const refreshed = wasOpen && title === lastSheetTitle;
+      lastSheetTitle = title;
+      if (motionOff() || refreshed) return;
+      if (!wasOpen) root.animate([{ backgroundColor: 'rgba(0,0,0,0)' }, { backgroundColor: getComputedStyle(root).backgroundColor }], { duration: MOTION.sheetIn, easing: 'linear' });
+      if (panel) panel.animate([{ transform: 'translateY(100%)' }, { transform: 'translateY(0)' }], { duration: MOTION.sheetIn, easing: MOTION.sheetInEase });
     }
 
     function closeModal() {
       const root = document.getElementById('modal-root');
+      if (root.classList.contains('hidden')) return;
+      const panel = root.querySelector('.bottom-sheet-panel');
+      // النافذة تُغلق منطقياً فوراً، وتكمل نسختها النزول وحدها
+      if (panel && !motionOff()) {
+        const out = document.createElement('div');
+        out.className = root.className;
+        out.style.pointerEvents = 'none';
+        out.style.zIndex = 49;
+        const scroll = panel.scrollTop;
+        out.append(...root.childNodes);
+        out.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
+        root.parentNode.insertBefore(out, root);
+        panel.scrollTop = scroll;
+        const from = panel.style.transform || 'translateY(0px)';
+        const dragged = from !== 'translateY(0px)';
+        panel.style.transition = 'none';
+        const opt = { duration: MOTION.sheetOut, fill: 'forwards' };
+        panel.animate([{ transform: from }, { transform: 'translateY(100%)' }], { ...opt, easing: dragged ? 'ease-out' : MOTION.sheetOutEase });
+        out.animate([{ backgroundColor: getComputedStyle(out).backgroundColor }, { backgroundColor: 'rgba(0,0,0,0)' }], { ...opt, easing: 'linear' });
+        setTimeout(() => out.remove(), MOTION.sheetOut + 20);
+      }
       root.classList.add('hidden');
       root.innerHTML = '';
     }
@@ -3494,7 +3693,8 @@
     }
 
     // ---------- 6.0B نافذة «اختر الفترة» ذات الخيارات العشرة ----------
-    function openPeriodPickerSheet() {
+    function openPeriodPickerSheet(target) {
+      const curFilter = target === 'analytics' ? analyticsFilter : expenseFilter;
       const options = [
         { key: 'today', label: 'اليوم' },
         { key: 'yesterday', label: 'أمس' },
@@ -3514,9 +3714,9 @@
 
           <div class="space-y-1.5 mb-2">
             ${options.map(opt => {
-              const active = expenseFilter === opt.key;
+              const active = curFilter === opt.key;
               return `
-                <button onclick="selectPeriodOption('${opt.key}')" class="w-full px-4 py-3 rounded-2xl text-right text-sm font-extrabold tactile-btn flex items-center justify-between ${active ? 'tab-pill-active text-accent' : 'bg-soft-box text-main'}">
+                <button onclick="selectPeriodOption('${opt.key}', '${target || 'expense'}')" class="w-full px-4 py-3 rounded-2xl text-right text-sm font-extrabold tactile-btn flex items-center justify-between ${active ? 'tab-pill-active text-accent' : 'bg-soft-box text-main'}">
                   <span>${opt.label}</span>
                   ${active ? `<i data-lucide="check" class="w-4 h-4 text-accent"></i>` : ''}
                 </button>
@@ -3524,7 +3724,7 @@
             }).join('')}
 
             <!-- الخيار العاشر: نطاق مخصص -->
-            <div class="rounded-2xl ${expenseFilter === 'custom' ? 'tab-pill-active' : 'bg-soft-box'} p-3.5">
+            <div class="rounded-2xl ${curFilter === 'custom' ? 'tab-pill-active' : 'bg-soft-box'} p-3.5">
               <div class="flex items-center justify-between text-sm font-extrabold text-main mb-2">
                 <span>نطاق مخصص</span>
                 <i data-lucide="chevron-down" class="w-4 h-4 text-sub"></i>
@@ -3539,7 +3739,7 @@
                   <input id="custom-end-input" type="date" value="${customEndDate}" class="w-full card-soft rounded-xl px-2.5 py-1.5 text-xs font-extrabold text-main focus:outline-none" />
                 </div>
               </div>
-              <button onclick="applyCustomPeriod()" class="mt-2.5 w-full accent-action-btn py-2.5 rounded-xl text-xs font-extrabold">
+              <button onclick="applyCustomPeriod('${target || 'expense'}')" class="mt-2.5 w-full accent-action-btn py-2.5 rounded-xl text-xs font-extrabold">
                 تطبيق النطاق المخصص
               </button>
             </div>
@@ -3548,14 +3748,14 @@
       `);
     }
 
-    function selectPeriodOption(key) {
-      expenseFilter = key;
+    function selectPeriodOption(key, target) {
+      if (target === 'analytics') analyticsFilter = key; else expenseFilter = key;
       saveState();
       closeModal();
       render();
     }
 
-    function applyCustomPeriod() {
+    function applyCustomPeriod(target) {
       const s = document.getElementById('custom-start-input').value;
       const e = document.getElementById('custom-end-input').value;
       if (!s || !e) {
@@ -3564,7 +3764,7 @@
       }
       customStartDate = s;
       customEndDate = e;
-      expenseFilter = 'custom';
+      if (target === 'analytics') analyticsFilter = 'custom'; else expenseFilter = 'custom';
       closeModal();
       render();
     }
@@ -4457,6 +4657,19 @@
       debt.payments.unshift({ id: 'pay-' + Date.now(), amount, date: todayStr(), note, accountId: accId || null });
       if (accId) adjustAccountBalance(accId, debt.direction === 'owed' ? amount : -amount);
       const payId = debt.payments[0].id;
+      if (debt.direction !== 'owed') {
+        if (!state.categories.find(c => c.id === 'cat-inst')) {
+          state.categories.push({ id: 'cat-inst', name: 'أقساط وسلفة', icon: '💳', color: '#6D7F6F', bg: '#EEF2EE', limit: 0 });
+        }
+        const accO = state.accounts.find(a => a.id === accId);
+        state.expenses.unshift({
+          id: 'exp-' + Date.now(), debtPayId: payId, amount, categoryId: 'cat-inst',
+          paymentMethod: accO ? accO.type : 'كاش', accountId: null,
+          accountName: accO ? `${accO.name} (${accO.type})` : 'دفعة دين',
+          note: (note ? note + ' • ' : '') + 'تسديد ' + debt.person,
+          date: todayStr(), recurring: false, profile: state.profile
+        });
+      }
       const accObj = state.accounts.find(a => a.id === accId);
       recordActivity({
         type: 'debt',
@@ -4486,6 +4699,7 @@
       const pay = debt.payments.find(p => p.id === payId);
       if (pay && pay.accountId) adjustAccountBalance(pay.accountId, debt.direction === 'owed' ? -pay.amount : pay.amount);
       debt.payments = debt.payments.filter(p => p.id !== payId);
+      state.expenses = state.expenses.filter(x => x.debtPayId !== payId);
       state.activityLog.forEach(l => { if (l.payId === payId && !l.reverted) { l.reverted = true; l.title += ' (تم الرجوع)'; } });
       saveState();
       openDebtActionSheet(debtId);
@@ -5191,7 +5405,7 @@
     }
 
     function changeAnalyticsFilter(val) {
-      analyticsFilter = val;
+      analyticsFilter = ({ '30days': 'last30', month: 'thisMonth', all: 'allTime' })[val] || val;
       render();
     }
 
@@ -5391,6 +5605,7 @@
     // ==========================================
     document.addEventListener('DOMContentLoaded', () => {
       initSwipeBackGesture();
+      initInk();
       render();
       // استرجاع تلقائي إذا فُقدت بيانات localStorage وبقيت نسخة IndexedDB
       if (!localStorage.getItem(STORAGE_KEY)) {
