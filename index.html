@@ -3021,11 +3021,12 @@
               <i data-lucide="download" class="w-4 h-4 text-accent"></i>
               <span>تصدير نسخة</span>
             </button>
-            <label class="bg-soft-box py-3 px-3 rounded-2xl text-xs font-extrabold text-main tactile-btn flex items-center justify-center gap-1.5 cursor-pointer">
+            <button onclick="pickBackupFile()" class="bg-soft-box py-3 px-3 rounded-2xl text-xs font-extrabold text-main tactile-btn flex items-center justify-center gap-1.5">
               <i data-lucide="upload" class="w-4 h-4 text-accent"></i>
               <span>استيراد نسخة</span>
-              <input type="file" accept=".json,.txt,application/json,text/plain" onchange="importBackupJSON(event)" class="hidden" />
-            </label>
+              
+            </button>
+            <button onclick="openPasteImport()" class="col-span-2 bg-soft-box py-3 px-3 rounded-2xl text-xs font-extrabold text-main tactile-btn">استيراد باللصق (إن لم يعمل اختيار الملف)</button>
           </div>
         </section>
 
@@ -3063,7 +3064,7 @@
           <div class="text-xs font-extrabold text-sub mb-2 px-1">عن التطبيق</div>
           <div class="card-soft p-4">
             <div class="font-extrabold text-base text-main">مصاريفي</div>
-            <div class="text-xs font-bold text-muted mt-0.5">الإصدار 4.0.0</div>
+            <div class="text-xs font-bold text-muted mt-0.5">الإصدار 4.0.18</div>
             <p class="text-xs font-bold text-sub leading-relaxed mt-2">
               مصاريفي — تتبّع مصاريف العائلة بالصوت والكتابة باللهجة العراقية مع إدارة الحسابات والسلف والأقساط والسمات المخصصة.
             </p>
@@ -5681,36 +5682,71 @@
         </div>`);
     }
 
+    function importBackupText(text) {
+      let imported;
+      try { imported = JSON.parse(String(text).replace(/^\uFEFF/, '')); }
+      catch (err) { showImportResult('تعذر قراءة الملف', 'الملف فارغ أو ليس نسخة احتياطية. لم يتغير شيء.'); return; }
+      if (!imported || !Array.isArray(imported.expenses)) {
+        showImportResult('ملف غير صالح', 'هذا الملف ليس نسخة من التطبيق. لم يتغير شيء.');
+        return;
+      }
+      const counts = backupCounts(imported);
+      const total = c => c[0][1] + c[1][1] + c[3][1];
+      if (total(counts) === 0 && total(backupCounts(state)) > 0) {
+        showImportResult('النسخة فارغة', 'الملف لا يحتوي على بيانات، فأبقيت بياناتك الحالية كما هي.', counts);
+        return;
+      }
+      try { localStorage.setItem('masarifi_prev', JSON.stringify(state)); } catch (err) {}
+      state = { ...JSON.parse(JSON.stringify(defaultState)), ...imported };
+      draftThemeSlots = JSON.parse(JSON.stringify(state.activeCustomTheme.slots));
+      syncDebtCategories();
+      saveState();
+      render();
+      showImportResult('تم الاستيراد', 'هذا ما وُجد في الملف:', counts);
+    }
+
     function importBackupJSON(event) {
       const input = event.target;
       const file = input.files[0];
       if (!file) return;
+      showToast('جارٍ قراءة الملف…');
       const reader = new FileReader();
-      reader.onload = function(e) {
-        input.value = '';
-        let imported;
-        try { imported = JSON.parse(String(e.target.result).replace(/^\uFEFF/, '')); }
-        catch (err) { showImportResult('تعذر قراءة الملف', 'الملف فارغ أو ليس نسخة احتياطية. لم يتغير شيء.'); return; }
-        if (!imported || !Array.isArray(imported.expenses)) {
-          showImportResult('ملف غير صالح', 'هذا الملف ليس نسخة من التطبيق. لم يتغير شيء.');
-          return;
-        }
-        const counts = backupCounts(imported);
-        const total = c => c[0][1] + c[1][1] + c[3][1];
-        if (total(counts) === 0 && total(backupCounts(state)) > 0) {
-          showImportResult('النسخة فارغة', 'الملف لا يحتوي على بيانات، فأبقيت بياناتك الحالية كما هي.', counts);
-          return;
-        }
-        try { localStorage.setItem('masarifi_prev', JSON.stringify(state)); } catch (err) {}
-        state = { ...JSON.parse(JSON.stringify(defaultState)), ...imported };
-        draftThemeSlots = JSON.parse(JSON.stringify(state.activeCustomTheme.slots));
-        syncDebtCategories();
-        saveState();
-        render();
-        showImportResult('تم الاستيراد', 'هذا ما وُجد في الملف:', counts);
-      };
+      reader.onload = e => { input.value = ''; importBackupText(e.target.result); };
       reader.onerror = () => showImportResult('تعذر قراءة الملف', 'لم يتغير شيء.');
       reader.readAsText(file);
+    }
+
+    function pickBackupFile() {
+      let input = document.getElementById('backup-file');
+      if (!input) {
+        input = document.createElement('input');
+        input.type = 'file';
+        input.id = 'backup-file';
+        input.accept = '.json,.txt,application/json,text/plain';
+        input.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+        input.addEventListener('change', importBackupJSON);
+        document.body.appendChild(input);
+      }
+      input.click();
+    }
+
+    function openPasteImport() {
+      openModal(`
+        <div class="bottom-sheet-panel w-full max-w-[430px] rounded-t-[32px] sm:rounded-[32px] p-5">
+          <div class="sheet-handle w-10 h-1.5 bg-[var(--border-c)] rounded-full mx-auto mb-4"></div>
+          <div class="font-extrabold text-base text-main mb-1">استيراد باللصق</div>
+          <div class="text-xs font-bold text-muted mb-3">انسخ محتوى ملف النسخة كاملاً، ثم الصقه هنا. يستبدل هذا بياناتك الحالية.</div>
+          <textarea id="paste-backup" rows="6" dir="ltr" class="w-full bg-soft-box rounded-2xl px-4 py-3 text-xs font-bold text-main" placeholder="الصق النسخة هنا"></textarea>
+          <button onclick="runPasteImport()" class="w-full mt-3 py-3.5 rounded-2xl font-extrabold text-sm tactile-btn bg-soft-box text-main">استيراد</button>
+          <button onclick="closeModal()" class="w-full mt-2 py-3 rounded-2xl font-bold text-xs text-muted tactile-btn">إلغاء</button>
+        </div>`);
+    }
+
+    function runPasteImport() {
+      const text = document.getElementById('paste-backup').value.trim();
+      if (!text) { showToast('الصق النسخة أولاً'); return; }
+      closeModal();
+      setTimeout(() => importBackupText(text), 300);
     }
 
     function sendSupportMessage() {
