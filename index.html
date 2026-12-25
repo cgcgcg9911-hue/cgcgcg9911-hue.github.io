@@ -2368,6 +2368,21 @@
     }
 
     // ---------- 5.6 شاشة الميزانية + صفحة تفاصيل الفئة ----------
+    // الفئات حسب آخر صرف: الأحدث تاريخاً أولاً، وفي اليوم نفسه الأحدث تسجيلاً
+    // والفئات التي لم يُصرف منها تبقى في الأسفل بترتيبها اليدوي
+    function categoriesByLastSpend() {
+      const last = {};
+      getProfileExpenses().forEach((e, i) => {
+        const cur = last[e.categoryId];
+        if (!cur || String(e.date) > cur.date) last[e.categoryId] = { date: String(e.date), i };
+      });
+      return [...state.categories].sort((a, b) => {
+        const x = last[a.id], y = last[b.id];
+        if (!x || !y) return x ? -1 : y ? 1 : 0;
+        return y.date.localeCompare(x.date) || x.i - y.i;
+      });
+    }
+
     function renderBudgetView() {
       const now = new Date();
       const monthExps = getProfileExpenses().filter(e => {
@@ -2412,7 +2427,7 @@
           <div class="flex items-center justify-between mb-2.5 px-1">
             <span class="text-xs font-extrabold text-sub">ميزانية الفئات</span>
             <div class="flex items-center gap-3">
-              <button onclick="switchTab('manage-categories')" class="text-xs font-extrabold text-sub tactile-btn">تعديل الترتيب</button>
+              <button onclick="switchTab('manage-categories')" class="text-xs font-extrabold text-sub tactile-btn">إدارة الفئات</button>
               <button onclick="openNewCategoryModal()" class="text-xs font-extrabold text-accent tactile-btn flex items-center gap-1">
                 <i data-lucide="plus" class="w-3.5 h-3.5"></i>
                 <span>إضافة</span>
@@ -2421,7 +2436,7 @@
           </div>
 
           <div class="space-y-2.5">
-            ${state.categories.map(cat => {
+            ${categoriesByLastSpend().map(cat => {
               const spentInCat = monthExps
                 .filter(e => e.categoryId === cat.id)
                 .reduce((s, e) => s + Number(e.amount), 0);
@@ -3370,7 +3385,7 @@
           <button onclick="openNewCategoryModal()" class="tab-pill-active tactile-btn text-xs font-extrabold px-3 py-2 rounded-full">+ إضافة</button>
         </header>
 
-        <p class="text-xs font-bold text-sub mb-3 px-1">ارفع أو اخفض الفئات لتغيير ترتيب ظهورها في الإضافة السريعة والميزانية، أو احذف أو أضف فئة جديدة.</p>
+        <p class="text-xs font-bold text-sub mb-3 px-1">ارفع أو اخفض الفئات لتغيير ترتيب ظهورها في الإضافة السريعة ونافذة المصروف الجديد، أو احذف أو أضف فئة جديدة. الميزانية تُرتَّب تلقائياً حسب آخر صرف.</p>
 
         <div class="space-y-2.5">
           ${state.categories.map((cat, index) => `
@@ -3779,11 +3794,28 @@
     let tempExpensePay = 'كاش';
     let tempExpenseAccountId = null;
 
+    // حساب آخر مصروف سجّله المستخدم (بترتيب التسجيل)، وإلا فأول حساب
+    function getLastExpenseAccount() {
+      const accs = getProfileAccounts();
+      for (const e of getProfileExpenses()) {
+        const acc = e.accountId && accs.find(a => a.id === e.accountId);
+        if (acc) return acc;
+      }
+      return accs[0] || null;
+    }
+
+    const payMethodOf = acc => acc && acc.type === 'بطاقة' ? 'بطاقة' : 'كاش';
+
+    function selectExpenseAccount(accId) {
+      tempExpenseAccountId = accId;
+      selectPaymentMethod(payMethodOf(state.accounts.find(a => a.id === accId)));
+    }
+
     function openExpenseModal(preselectedCatId = 'food') {
       tempExpenseCat = preselectedCatId;
-      tempExpensePay = 'كاش';
       const accs = getProfileAccounts();
-      tempExpenseAccountId = accs.length > 0 ? accs[0].id : null;
+      const lastAcc = getLastExpenseAccount();
+      tempExpenseAccountId = lastAcc ? lastAcc.id : null;
 
       openModal(`
         <div class="bottom-sheet-panel w-full max-w-[430px] rounded-t-[32px] sm:rounded-[32px] p-5 max-h-[90vh] overflow-y-auto">
@@ -3831,7 +3863,7 @@
           ${accs.length > 0 ? `
             <div class="mb-4">
               <div class="text-xs font-extrabold text-sub mb-2">الخصم من حساب (أموالي)</div>
-              <select id="exp-account-select" onchange="tempExpenseAccountId = this.value" class="w-full bg-soft-box rounded-2xl px-4 py-3 text-xs font-extrabold text-main focus:outline-none">
+              <select id="exp-account-select" onchange="selectExpenseAccount(this.value)" class="w-full bg-soft-box rounded-2xl px-4 py-3 text-xs font-extrabold text-main focus:outline-none">
                 ${accs.map(a => `
                   <option value="${a.id}" ${a.id === tempExpenseAccountId ? 'selected' : ''}>
                     ${a.name} (${a.type}) — رصيد: ${formatNum(a.balance)} ${state.currency}
@@ -3876,6 +3908,7 @@
           </button>
         </div>
       `);
+      selectPaymentMethod(payMethodOf(lastAcc));
     }
 
     function selectExpenseCat(catId) {
@@ -4255,9 +4288,8 @@
         }
       }
 
-      const paymentMethod = raw.includes('بطاقة') || raw.includes('ماستر') || raw.includes('كي') ? 'بطاقة' : 'كاش';
-      const accs = getProfileAccounts();
-      const defaultAcc = accs[0] || null;
+      const defaultAcc = getLastExpenseAccount();
+      const paymentMethod = raw.includes('بطاقة') || raw.includes('ماستر') || raw.includes('كي') ? 'بطاقة' : payMethodOf(defaultAcc);
       const expId = 'exp-' + Date.now();
       const catObj = getCategory(detectedCat);
 
