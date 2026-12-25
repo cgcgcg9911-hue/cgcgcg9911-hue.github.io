@@ -3024,7 +3024,7 @@
             <label class="bg-soft-box py-3 px-3 rounded-2xl text-xs font-extrabold text-main tactile-btn flex items-center justify-center gap-1.5 cursor-pointer">
               <i data-lucide="upload" class="w-4 h-4 text-accent"></i>
               <span>استيراد نسخة</span>
-              <input type="file" accept=".json" onchange="importBackupJSON(event)" class="hidden" />
+              <input type="file" accept=".json,.txt,application/json,text/plain" onchange="importBackupJSON(event)" class="hidden" />
             </label>
           </div>
         </section>
@@ -5636,15 +5636,33 @@
       render();
     }
 
-    function exportBackupJSON() {
-      const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(state, null, 2));
+    async function exportBackupJSON() {
+      const text = JSON.stringify(state, null, 2);
+      const base = `masarifi-backup-${todayStr()}`;
+      // آيفون: التنزيل المباشر لا يعمل في التطبيق المثبّت، لذلك نفتح نافذة المشاركة
+      if (navigator.share && navigator.canShare) {
+        const file = [[base + '.json', 'application/json'], [base + '.txt', 'text/plain']]
+          .map(([name, type]) => new File([text], name, { type }))
+          .find(f => navigator.canShare({ files: [f] }));
+        if (file) {
+          try {
+            await navigator.share({ files: [file] });
+            showToast('تمت مشاركة النسخة، تأكد من حفظها');
+            return;
+          } catch (e) {
+            if (e && e.name === 'AbortError') { showToast('لم يتم حفظ النسخة'); return; }
+          }
+        }
+      }
+      const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
       const a = document.createElement('a');
-      a.setAttribute('href', dataStr);
-      a.setAttribute('download', `masarifi-backup-${todayStr()}.json`);
+      a.href = url;
+      a.download = base + '.json';
       document.body.appendChild(a);
       a.click();
       a.remove();
-      showToast('تم تصدير نسخة احتياطية JSON');
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      showToast('بدأ تنزيل النسخة، تأكد من وجودها في الملفات');
     }
 
     function importBackupJSON(event) {
