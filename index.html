@@ -272,6 +272,11 @@
     #floating-actions, #floating-goal-btn { bottom: calc(82px + env(safe-area-inset-bottom, 0px)) !important; }
     #floating-debt-btn { bottom: calc(24px + env(safe-area-inset-bottom, 0px)) !important; }
 
+    /* اسأل ال AI */
+    #ask-bar { background: linear-gradient(to top, var(--bg-app) calc(100% - 14px), transparent); padding-top: 14px; }
+    #ask-bar .card-soft.rounded-full { border-radius: 999px; }
+    .ask-header { position: sticky; top: -12px; z-index: 5; margin: -12px -16px 0; padding: 14px 16px 12px; background: var(--bg-app); }
+
     /* قفل الاتجاه الطولي: عند تدوير الهاتف يبقى التطبيق ثابتاً بالنسبة للجهاز */
     html.lockp, html.lockp body { position: fixed; top: 0; left: 0; margin: 0; padding: 0 !important; overflow: hidden; overscroll-behavior: none; background: var(--bg-app) !important; transform-origin: 0 0; }
     html.lockp body { width: var(--lw); height: var(--lh); transform: var(--lt); }
@@ -335,6 +340,24 @@
       </button>
     </div>
 
+    <!-- اسأل ال AI: الاقتراحات ومربع الكتابة، ثابتة فوق شريط الأقسام -->
+    <div id="ask-bar" class="hidden absolute bottom-0 left-0 right-0 z-30 px-4">
+      <div id="ask-suggestions" class="grid grid-cols-2 gap-2 mb-2.5">
+        <button type="button" onclick="askSmartAssistant(this.textContent)" class="card-soft tactile-btn px-3 py-3 text-xs font-extrabold text-main text-center">حلل وضعي المالي</button>
+        <button type="button" onclick="askSmartAssistant(this.textContent)" class="card-soft tactile-btn px-3 py-3 text-xs font-extrabold text-main text-center">وين راح أكثر صرفي؟</button>
+        <button type="button" onclick="askSmartAssistant(this.textContent)" class="card-soft tactile-btn px-3 py-3 text-xs font-extrabold text-main text-center">شكد باقي من ميزانيتي؟</button>
+        <button type="button" onclick="askSmartAssistant(this.textContent)" class="card-soft tactile-btn px-3 py-3 text-xs font-extrabold text-main text-center">شكد باقي عليّ ديون؟</button>
+        <button type="button" onclick="askSmartAssistant(this.textContent)" class="card-soft tactile-btn px-3 py-3 text-xs font-extrabold text-main text-center">قارن هذا الشهر بالماضي</button>
+        <button type="button" onclick="askSmartAssistant(this.textContent)" class="card-soft tactile-btn px-3 py-3 text-xs font-extrabold text-main text-center">شلون أوفر أكثر؟</button>
+      </div>
+      <form onsubmit="handleAssistantSubmit(event)" class="card-soft rounded-full p-1.5 flex items-center gap-2 shadow-md">
+        <input id="assistant-input" type="text" enterkeyhint="send" autocomplete="off" oninput="syncAskBar()" placeholder="اكتب سؤالك هنا..." class="flex-1 min-w-0 bg-transparent px-3 py-2 text-base font-semibold text-main focus:outline-none" />
+        <button type="submit" aria-label="إرسال" class="w-10 h-10 rounded-full accent-action-btn tactile-btn flex items-center justify-center shrink-0">
+          <i data-lucide="arrow-up" class="w-5 h-5"></i>
+        </button>
+      </form>
+    </div>
+
     <!-- Fixed Bottom Navigation Bar (6 Tabs Including «أموالي») -->
     <nav id="bottom-nav" class="px-1 py-2 flex items-center justify-around">
       <button onclick="switchTab('expenses')" data-tab="expenses" class="nav-btn tactile-btn flex flex-col items-center justify-center py-0.5 px-1 rounded-2xl flex-1">
@@ -376,7 +399,7 @@
         <div class="nav-pill px-2.5 py-1 rounded-full mb-0.5 transition">
           <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
         </div>
-        <span class="text-[10px] font-extrabold whitespace-nowrap">المحاسب</span>
+        <span class="text-[10px] font-extrabold whitespace-nowrap">اسأل ال AI</span>
       </button>
     </nav>
 
@@ -503,13 +526,7 @@
       debts: [],
       // سجل المعاملات الموحد داخل «التحليل» (كل صرف أو تحويل أو دخل أو دين) مع إمكانية الرجوع
       activityLog: [],
-      savingsGoals: [],
-      chatHistory: [
-        {
-          sender: 'bot',
-          text: 'هلا بيك بـ المحاسب الذكي! 👋 اسألني عن مصاريفك، أموالك، ميزانيتك، أو ديونك وأقساطك وسلفك وراح أجاوبك فوراً من أرقامك المسجلة.'
-        }
-      ]
+      savingsGoals: []
     };
 
     let state = loadState();
@@ -518,7 +535,7 @@
     let selectedCategoryDetailId = null;
 
     // 10 خيارات للفترة الزمنية
-    let expenseFilter = 'month';
+    let expenseFilter = 'thisMonth';
     let customStartDate = daysAgoStr(14);
     let customEndDate = todayStr();
 
@@ -536,6 +553,7 @@
         const raw = localStorage.getItem(STORAGE_KEY);
         if (!raw) return JSON.parse(JSON.stringify(defaultState));
         const parsed = JSON.parse(raw);
+        delete parsed.chatHistory;
         return {
           ...JSON.parse(JSON.stringify(defaultState)),
           ...parsed,
@@ -1366,6 +1384,7 @@
 
       main.innerHTML = viewHTML(currentTab);
       lucide.createIcons();
+      syncAskBar();
       if (motionOff() || kind === 'pop') return;
       if (sameView) { animateCounters(main, before); return; }
       // الصفحات الفرعية تدخل بالانزلاق وحده، وتفاصيل الفئة تتدرّج أيضاً كما في الفيديو
@@ -1568,7 +1587,7 @@
                 <i data-lucide="receipt-text" class="w-5 h-5"></i>
               </div>
               <p class="text-xs font-extrabold text-main leading-relaxed">
-                سجل مصروفك كتابة أو صوت... والمحاسب الذكي يرتبه تلقائياً.
+                سجل مصروفك كتابة أو صوت... والتطبيق يرتبه تلقائياً.
               </p>
             </div>
             <div class="flex items-center gap-1">
@@ -2649,62 +2668,33 @@
       `;
     }
 
-    // ---------- 5.8 شاشة المحاسب الذكي ----------
+    // ---------- 5.8 شاشة «اسأل ال AI» (مربع الكتابة والاقتراحات في ‎#ask-bar‎ خارج منطقة التمرير) ----------
     function renderAssistantView() {
-      const quickQuestions = [
-        'وين راح أكثر صرف؟',
-        'شكد صرفت هالشهر؟',
-        'شكد عندي بكل حساباتي في أموالي؟',
-        'شلون أوفر أكثر؟',
-        'شكد باقي من ميزانيتي وديوني وأقساطي؟'
-      ];
-
+      const chat = aiChat.length ? aiChat : [{ sender: 'bot', text: AI_ANSWERS.hello() }];
       return `
-        <header class="flex items-center justify-between pt-2 pb-4">
-          <span class="text-[11px] font-extrabold text-muted card-soft px-3 py-1 rounded-full">تحليل فوري</span>
-          <div class="flex items-center gap-2.5">
-            <div class="text-left">
-              <h1 class="text-lg font-extrabold text-main">المحاسب الذكي</h1>
-              <p class="text-[11px] font-bold text-sub">خبيرك بتنظيم مصاريفك وميزانيتك</p>
-            </div>
-            <div class="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#6BC270] to-[#46964B] flex items-center justify-center text-white shadow-sm">
-              <i data-lucide="sliders-horizontal" class="w-6 h-6"></i>
-            </div>
+        <header class="ask-header flex items-center justify-between">
+          <div>
+            <h1 class="text-xl font-extrabold text-main">اسأل ال AI</h1>
+            <p class="text-[11px] font-bold text-sub">يجاوبك من أرقامك المسجلة</p>
           </div>
+          ${aiChat.length ? `
+            <button onclick="newAiChat()" class="card-soft tactile-btn px-4 py-2.5 rounded-full flex items-center gap-1.5 text-xs font-extrabold text-main">
+              <i data-lucide="plus" class="w-4 h-4 text-accent"></i>
+              <span>محادثة جديدة</span>
+            </button>` : ''}
         </header>
 
-        <div id="chat-box" class="space-y-3 mb-4">
-          ${state.chatHistory.map(msg => `
+        <div id="chat-box" class="space-y-3">
+          ${chat.map(msg => `
             <div class="flex ${msg.sender === 'user' ? 'justify-start' : 'justify-end'}">
-              <div class="max-w-[85%] rounded-2xl px-4 py-3 text-xs leading-relaxed font-extrabold shadow-sm ${
+              <div class="max-w-[88%] rounded-2xl px-4 py-3 text-[13px] leading-relaxed font-semibold shadow-sm ${
                 msg.sender === 'user'
                   ? 'bg-[#2E7D32] text-white rounded-tr-sm'
                   : 'card-soft text-main rounded-tl-sm'
-              }">
-                ${msg.text.replace(/\n/g, '<br>')}
-              </div>
+              }">${aiHTML(msg.text)}</div>
             </div>
           `).join('')}
         </div>
-
-        <div class="mb-4">
-          <div class="text-xs font-extrabold text-sub mb-2 px-1">جرّب تسأل:</div>
-          <div class="space-y-2">
-            ${quickQuestions.map(q => `
-              <button onclick="askSmartAssistant('${q}')" class="w-full card-soft tactile-btn px-4 py-3 flex items-center justify-between text-xs font-extrabold text-main">
-                <span>${q}</span>
-                <i data-lucide="chevron-left" class="w-4 h-4 text-muted"></i>
-              </button>
-            `).join('')}
-          </div>
-        </div>
-
-        <form onsubmit="handleAssistantSubmit(event)" class="sticky bottom-2 card-soft rounded-full p-1.5 flex items-center gap-2 shadow-md">
-          <input id="assistant-input" type="text" placeholder="اكتب سؤالك المالي هنا..." class="flex-1 bg-transparent px-3 py-2 text-xs font-bold text-main focus:outline-none" />
-          <button type="submit" class="w-9 h-9 rounded-full accent-action-btn tactile-btn flex items-center justify-center shrink-0">
-            <i data-lucide="arrow-up" class="w-4 h-4"></i>
-          </button>
-        </form>
       `;
     }
 
@@ -3064,7 +3054,7 @@
           <div class="text-xs font-extrabold text-sub mb-2 px-1">عن التطبيق</div>
           <div class="card-soft p-4">
             <div class="font-extrabold text-base text-main">مصاريفي</div>
-            <div class="text-xs font-bold text-muted mt-0.5">الإصدار 4.0.18</div>
+            <div class="text-xs font-bold text-muted mt-0.5">الإصدار 4.0.19</div>
             <p class="text-xs font-bold text-sub leading-relaxed mt-2">
               مصاريفي — تتبّع مصاريف العائلة بالصوت والكتابة باللهجة العراقية مع إدارة الحسابات والسلف والأقساط والسمات المخصصة.
             </p>
@@ -5458,7 +5448,7 @@
     }
 
     // ==========================================
-    // 7. إجراءات الإعدادات، المحاسب الذكي، والنسخ الاحتياطي
+    // 7. إجراءات الإعدادات، اسأل ال AI، والنسخ الاحتياطي
     // ==========================================
     function appendTripleZero(inputId) {
       const el = document.getElementById(inputId);
@@ -5759,58 +5749,583 @@
       showToast('تم استلام رسالتك بنجاح، شكراً لتواصلك 💚');
     }
 
+    // ==========================================
+    // 7.5 «اسأل ال AI»: يفهم السؤال محلياً ويحسب الجواب من بيانات الجهاز (لا يرسل شيئاً للإنترنت)
+    // ==========================================
+    let aiChat = [];       // محادثة الجلسة الحالية فقط، لا تُحفظ
+    let aiLast = null;     // آخر سؤال مفهوم، لأسئلة المتابعة مثل «والشهر الماضي؟»
+
+    const AI_MONTHS = ['كانون الثاني', 'شباط', 'آذار', 'نيسان', 'أيار', 'حزيران', 'تموز', 'آب', 'أيلول', 'تشرين الأول', 'تشرين الثاني', 'كانون الأول'];
+    const AI_DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+    const AI_SYNONYMS = {
+      transport: 'مواصلات نقل تكسي تاكسي كروه كروات بانزين كريم باص',
+      cigarettes: 'جكاير جكاره جكارة سكاير سجاير سيجاره دخان تدخين',
+      food: 'طعام اكل اكلات غدا غداء عشا عشاء ريوك فطور مطعم مطاعم',
+      coffee: 'قهوه كوفي شاي كافيه', shopping: 'تسوق ملابس مول',
+      health: 'صحه دوا دواء ادويه طبيب دكتور صيدليه علاج',
+      bills: 'فواتير فاتوره كهرباء مولده', subs: 'اشتراكات اشتراك انترنت',
+      entertainment: 'ترفيه العاب', education: 'تعليم دراسه كتب', rent: 'ايجار',
+      'cat-installment': 'اقساط قسط', 'cat-debt': 'ديون دين', 'cat-advance': 'سلف سلفه'
+    };
+    const AI_STOP = new Set(('شكد كم جم شنو شنهي ماذا ما ماهو ماهي هو هي وين اين كيف شلون ليش متي شوكت منو من مين الي على علي عل عن في فى ب ل و او ام مع هل اذا لو كل كلش بس هذا هذه هاي هذي ذاك هالشهر هاليوم هالاسبوع ' +
+      'صرفت صرف اصرف صرفي صرفته صرفتها مصروف مصروفي مصاريف مصاريفي المصاريف صارف دفعت دفع ادفع سددت تسديد مبلغ مبالغ فلوس فلوسي مجموع اجمالي الكلي كلي انا اني لي الي عندي عليه عليها به بيه بيها راح راحت تروح ' +
+      'اريد اعرف اعرض وريني كلي قلي احسب حساب تفاصيل قائمه عمليات عمليه مره مرات اخر اول اكثر اقل اعلي اكبر اغلي اصغر فئه فئات نسبه بالميه معدل متوسط يوميا باليوم يوم ايام شهر شهريا اسبوع سنه ' +
+      'الشهر اليوم الاسبوع السنه الماضي السابق ماضي سابق الفات القادم الحالي امس البارحه قبل خلال بين لحد الان الى حتى اشتريت شريت يعني ممكن رجاء لطفا شي شيء تم كان جان صار غير فقط تاريخ بتاريخ').split(' '));
+
+    function aiNorm(s) {
+      return String(s || '').toLowerCase()
+        .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
+        .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+        .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي')
+        .replace(/گ/g, 'ك').replace(/چ/g, 'ج').replace(/پ/g, 'ب')
+        .replace(/(\d)[,،٬](?=\d{3})/g, '$1')
+        .replace(/[^\u0600-\u06FFa-z0-9\/\-.\s]|[؟،؛]/g, ' ')
+        .replace(/(^|\s)[.\-\/]+|[.\-\/]+(?=\s|$)/g, '$1').replace(/\s+/g, ' ').trim();
+    }
+    const AI_PRE = '(?:وال|بال|عال|فال|كال|هال|ولل|لل|ال|و|ب|ل|ع|ف)?';
+    const aiHas = (q, words) => new RegExp('(?:^|\\s)' + AI_PRE + '(?:' + words + ')(?=\\s|$)').test(q);
+    const aiBare = w => { const m = w.match(/^(?:وال|بال|عال|فال|هال|لل|ال)(.{2,})$/) || w.match(/^[وبلع](.{3,})$/); return m ? m[1] : w; };
+    const aiWords = s => aiNorm(s).split(' ').filter(Boolean);
+    const aiSame = (a, b) => a === b || aiBare(a) === b || a === aiBare(b) || aiBare(a) === aiBare(b);
+    const aiM = n => `**${formatNum(n)}** ${state.currency}`;
+    const aiSum = list => list.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+    const aiTimes = n => n === 1 ? 'عملية واحدة' : n === 2 ? 'عمليتين' : n <= 10 ? `${n} عمليات` : `${n} عملية`;
+    const aiDaysTxt = n => n === 1 ? 'يوم واحد' : n === 2 ? 'يومين' : n <= 10 ? `${n} أيام` : `${n} يوم`;
+    const aiMonthsTxt = n => n === 1 ? 'شهر واحد' : n === 2 ? 'شهرين' : n <= 10 ? `${n} أشهر` : `${n} شهر`;
+    const aiPct = (a, b) => b > 0 ? Math.round(a / b * 100) : 0;
+    const aiDate = iso => new Date(iso + 'T00:00:00');
+    const aiIsDebt = e => !!e.debtPayId || ['cat-installment', 'cat-debt', 'cat-advance', 'cat-inst'].includes(e.categoryId);
+
+    function aiDay(iso) {
+      if (iso === todayStr()) return 'اليوم';
+      if (iso === daysAgoStr(1)) return 'أمس';
+      const d = aiDate(iso);
+      return `${AI_DAYS[d.getDay()]} ${d.getDate()} ${AI_MONTHS[d.getMonth()]}${d.getFullYear() !== new Date().getFullYear() ? ' ' + d.getFullYear() : ''}`;
+    }
+    function aiMonthPeriod(y, m) {
+      const a = new Date(y, m, 1), b = new Date(y, m + 1, 0), n = new Date();
+      const back = (n.getFullYear() - a.getFullYear()) * 12 + n.getMonth() - a.getMonth();
+      return { from: localDateStr(a), to: localDateStr(b), kind: 'month',
+        label: back === 0 ? 'هذا الشهر' : back === 1 ? 'الشهر الماضي' : `شهر ${AI_MONTHS[a.getMonth()]}${a.getFullYear() !== n.getFullYear() ? ' ' + a.getFullYear() : ''}` };
+    }
+    const aiThisMonth = () => { const n = new Date(); return aiMonthPeriod(n.getFullYear(), n.getMonth()); };
+    const aiPrevMonth = p => { const d = aiDate(p.from); return aiMonthPeriod(d.getFullYear(), d.getMonth() - 1); };
+    const aiOneDay = iso => ({ from: iso, to: iso, kind: 'day', label: aiDay(iso) });
+
+    // يستخرج الفترات من السؤال ويعيد النص بدونها
+    function aiPeriods(q) {
+      const out = [], now = new Date(), Y = now.getFullYear(), M = now.getMonth(), T = todayStr();
+      const take = (re, fn) => { q = q.replace(re, (...a) => { const p = fn(...a); if (!p) return a[0]; out.push(p); return ' '; }); };
+      const mk = (d, m, y) => {
+        d = +d; m = +m;
+        if (m > 12 && d <= 12) [d, m] = [m, d];
+        if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+        let yy = y ? (+y < 100 ? 2000 + +y : +y) : Y;
+        let iso = localDateStr(new Date(yy, m - 1, d));
+        if (!y && iso > T) iso = localDateStr(new Date(yy - 1, m - 1, d));
+        return iso;
+      };
+      const D = '(\\d{1,2})[\\/\\-](\\d{1,2})(?:[\\/\\-](\\d{2,4}))?';
+      const P = '(^|\\s)' + AI_PRE;
+      const E = '(?=\\s|$)';
+      take(/(\d{4})-(\d{1,2})-(\d{1,2})/g, (_, y, m, d) => { const i = mk(d, m, y); return i && aiOneDay(i); });
+      take(new RegExp(D + '\\s*(?:الي|ل|لحد|حتي|و|-)\\s*' + D, 'g'), (_, a, b, c, d, e, f) => {
+        let x = mk(a, b, c || f), z = mk(d, e, f);
+        if (!x || !z) return null;
+        if (x > z) [x, z] = [z, x];
+        return { from: x, to: z, kind: 'range', label: `من ${aiDay(x)} إلى ${aiDay(z)}` };
+      });
+      take(new RegExp(D, 'g'), (_, d, m, y) => { const i = mk(d, m, y); return i && aiOneDay(i); });
+
+      const NUM = { 'يومين': 2, 'اسبوعين': 2, 'شهرين': 2, 'ثلاث': 3, 'ثلاثه': 3, 'تلث': 3, 'اربع': 4, 'اربعه': 4, 'خمس': 5, 'خمسه': 5, 'ست': 6, 'سته': 6, 'سبع': 7, 'سبعه': 7, 'عشر': 10, 'عشره': 10 };
+      const N = '(\\d+|ثلاثه?|تلث|اربعه?|خمسه?|سته?|سبعه?|عشره?)';
+      const num = x => +x || NUM[x] || 1;
+      const span = (n, u) => {
+        const f = /^(يوم|ايام|يومين)/.test(u) ? daysAgoStr(n - 1) : /^(اسبوع|اسابيع)/.test(u) ? daysAgoStr(n * 7 - 1) : localDateStr(new Date(Y, M - n, now.getDate() + 1));
+        const name = /^(يوم|ايام)/.test(u) ? aiDaysTxt(n) : /^(اسبوع|اسابيع)/.test(u) ? (n === 1 ? 'أسبوع' : n === 2 ? 'أسبوعين' : `${n} أسابيع`) : aiMonthsTxt(n);
+        return { from: f, to: T, kind: 'range', label: `آخر ${name}` };
+      };
+      take(new RegExp(P + 'اخر ' + N + ' (يوم|ايام|اسبوع|اسابيع|شهر|اشهر|شهور)' + E, 'g'), (_, s, n, u) => num(n) > 0 && span(num(n), u));
+      take(new RegExp(P + 'اخر (يومين|اسبوعين|شهرين)' + E, 'g'), (_, s, u) => span(2, u));
+      take(new RegExp(P + 'قبل ' + N + ' (يوم|ايام)' + E, 'g'), (_, s, n) => aiOneDay(daysAgoStr(num(n))));
+      take(new RegExp(P + 'قبل يومين' + E, 'g'), () => aiOneDay(daysAgoStr(2)));
+      take(new RegExp(P + '(?:اول|قبل) ?(?:امس|البارحه)' + E, 'g'), () => aiOneDay(daysAgoStr(2)));
+      take(new RegExp(P + '(?:امس|بارحه|مبارح)' + E, 'g'), () => aiOneDay(daysAgoStr(1)));
+
+      const LAST = '(?:الماضي|الماضيه|السابق|السابقه|الفات|الفاتت|الفايت|الفايته|القبل|اللي فات|الي فات|اللي قبله|الي قبله|الي قبل|ماضي|سابق)';
+      const sun = k => { const d = new Date(now); d.setDate(d.getDate() - d.getDay() + k); return localDateStr(d); };
+      take(new RegExp(P + '(?:اسبوع) ' + LAST + E, 'g'), () => ({ from: sun(-7), to: sun(-1), kind: 'range', label: 'الأسبوع الماضي' }));
+      take(new RegExp(P + '(?:شهر) ' + LAST + E, 'g'), () => aiMonthPeriod(Y, M - 1));
+      take(new RegExp(P + '(?:سنه|عام) ' + LAST + E, 'g'), () => ({ from: `${Y - 1}-01-01`, to: `${Y - 1}-12-31`, kind: 'range', label: 'السنة الماضية' }));
+
+      const names = [['كانون (?:الثاني|ثاني|2)', 0], ['يناير', 0], ['شباط|فبراير', 1], ['اذار|مارس', 2], ['نيسان|ابريل', 3], ['ايار|مايو', 4], ['حزيران|يونيو', 5], ['تموز|يوليو', 6], ['شهر اب|اغسطس', 7], ['ايلول|سبتمبر', 8], ['تشرين (?:الاول|اول|1)', 9], ['اكتوبر', 9], ['تشرين (?:الثاني|ثاني|2)', 10], ['نوفمبر', 10], ['كانون (?:الاول|اول|1)', 11], ['ديسمبر', 11]];
+      const month = (m, y) => aiMonthPeriod(y ? +y : m > M ? Y - 1 : Y, m);
+      names.forEach(([n, m]) => {
+        take(new RegExp('(^|\\s)' + AI_PRE + '(\\d{1,2}) (?:شهر )?(?:' + n + ')(?: (20\\d\\d))?' + E, 'g'), (_, s, d, y) => { const i = mk(d, m + 1, y); return i && aiOneDay(i); });
+        take(new RegExp(P + '(?:شهر )?(?:' + n + ')(?: (20\\d\\d))?' + E, 'g'), (_, s, y) => month(m, y));
+      });
+      take(new RegExp(P + 'شهر (1[0-2]|[1-9])(?: (20\\d\\d))?' + E, 'g'), (_, s, m, y) => month(+m - 1, y));
+      take(new RegExp(P + 'يوم (3[01]|[12]\\d|[1-9])' + E, 'g'), (_, s, d) => {
+        let x = new Date(Y, M, +d); if (localDateStr(x) > T) x = new Date(Y, M - 1, +d);
+        return aiOneDay(localDateStr(x));
+      });
+      [['احد', 0], ['اثنين', 1], ['ثلاثاء|ثلاثا', 2], ['اربعاء|اربعا', 3], ['خميس', 4], ['جمعه', 5], ['سبت', 6]].forEach(([n, k]) =>
+        take(new RegExp(P + 'يوم ال(?:' + n + ')' + E, 'g'), () => aiOneDay(daysAgoStr((now.getDay() - k + 7) % 7))));
+
+      take(new RegExp('(^|\\s)[وبل]?(?:هذا اليوم|هاليوم|اليوم)' + E, 'g'), () => aiOneDay(T));
+      take(new RegExp('(^|\\s)[وبل]?(?:هذا الاسبوع|هالاسبوع|بالاسبوع هذا|الاسبوع الحالي)' + E, 'g'), () => ({ from: sun(0), to: T, kind: 'range', label: 'هذا الأسبوع' }));
+      take(new RegExp('(^|\\s)[وبل]?(?:هذا الشهر|هالشهر|بهالشهر|الشهر الحالي|الشهر هذا)' + E, 'g'), () => aiMonthPeriod(Y, M));
+      take(new RegExp('(^|\\s)[وبل]?(?:هذه السنه|هاي السنه|هالسنه|السنه الحاليه)' + E, 'g'), () => ({ from: `${Y}-01-01`, to: T, kind: 'range', label: 'هذه السنة' }));
+      take(new RegExp('(^|\\s)(?:كل الوقت|من البدايه|من اول ما بديت|بشكل عام|كل المده|كل الفتره)' + E, 'g'), () => ({ from: '0000', to: '9999', kind: 'all', label: 'كل الوقت' }));
+      return { list: out, rest: q.replace(/\s+/g, ' ').trim() };
+    }
+
+    function aiAmount(q) {
+      if (/(^|\s)ب?نص مليون/.test(q)) return 500000;
+      const m = q.match(/(\d+(?:\.\d+)?)\s*(مليون|ملايين|الف|الاف|k)?/);
+      if (m) return Math.round(+m[1] * (/^مل/.test(m[2] || '') ? 1e6 : m[2] ? 1000 : 1));
+      if (aiHas(q, 'مليونين')) return 2e6;
+      if (aiHas(q, 'مليون')) return 1e6;
+      return 0;
+    }
+
+    // الموضوع: فئة، أو كلمة مكتوبة في تفاصيل المصروف
+    function aiTopic(rest) {
+      const words = rest.split(' ').filter(w => w && !/^\d/.test(w) && !AI_STOP.has(w) && !AI_STOP.has(aiBare(w)));
+      if (!words.length) return null;
+      let best = null, score = 0;
+      state.categories.forEach(c => {
+        const nameW = aiWords(c.name).filter(w => w.length > 2);
+        const syn = (AI_SYNONYMS[c.id] || '').split(' ').filter(Boolean).map(aiNorm);
+        const hit = words.filter(w => nameW.some(n => aiSame(w, n))).length;
+        const s = hit ? hit * 2 + hit / nameW.length : words.some(w => syn.some(n => aiSame(w, n))) ? 1 : 0;
+        if (s > score) { score = s; best = { c, terms: [...(nameW.length === 1 ? nameW : []), ...syn] }; }
+      });
+      if (best) {
+        const inNote = e => !aiIsDebt(e) && aiWords(e.note).some(w => best.terms.some(t => aiSame(w, t)));
+        return { label: `${best.c.icon} ${best.c.name}`, cat: best.c, test: e => e.categoryId === best.c.id || inNote(e), inNote };
+      }
+      const exps = getProfileExpenses();
+      const found = words.filter(w => w.length > 2 && exps.some(e => aiWords(e.note).some(n => aiSame(w, n))));
+      if (found.length) return { label: `«${found.join(' ')}»`, test: e => found.every(w => aiWords(e.note).some(n => aiSame(w, n))) };
+      return { label: `«${words.join(' ')}»`, unknown: true, test: () => false };
+    }
+    function aiFind(rest, items, nameOf) {
+      const words = rest.split(' ').filter(w => w.length > 2);
+      let best = 0, out = [];
+      items.forEach(x => {
+        const n = aiWords(nameOf(x)).filter(w => w.length > 2 && !['بطاقه', 'سلفه', 'محفظه', 'مع'].includes(w));
+        const s = n.filter(w => words.some(v => aiSame(v, w) || (w.length > 4 && v.length > 4 && v.replace(/ظ/g, 'ض') === w.replace(/ظ/g, 'ض')))).length;
+        if (s > best) { best = s; out = [x]; } else if (s && s === best) out.push(x);
+      });
+      return out;
+    }
+
+    const aiIn = (list, p) => list.filter(e => e.date >= p.from && e.date <= p.to);
+    function aiByCat(list) {
+      const m = {};
+      list.forEach(e => { (m[e.categoryId] = m[e.categoryId] || { cat: getCategory(e.categoryId), sum: 0, n: 0 }); m[e.categoryId].sum += Number(e.amount) || 0; m[e.categoryId].n++; });
+      return Object.values(m).sort((a, b) => b.sum - a.sum);
+    }
+    function aiLines(list, showDay = true) {
+      const max = 12, s = [...list].sort((a, b) => b.date.localeCompare(a.date));
+      const rows = s.slice(0, max).map(e => { const c = getCategory(e.categoryId); return `• ${c.icon} ${e.note || c.name}: ${aiM(e.amount)}${showDay ? ` (${aiDay(e.date)})` : ''}`; });
+      if (s.length > max) rows.push(`و${s.length - max} غيرها، تلكاها كلها بالسجل.`);
+      return rows.join('\n');
+    }
+    // أرقام الشهر الحالي وتوقّع نهايته (الديون لا تدخل بالمعدل اليومي)
+    function aiPace() {
+      const n = new Date(), p = aiThisMonth(), list = aiIn(getProfileExpenses(), p);
+      const total = aiSum(list), debt = aiSum(list.filter(aiIsDebt)), day = n.getDate();
+      const left = new Date(n.getFullYear(), n.getMonth() + 1, 0).getDate() - day + 1;
+      const avg = (total - debt) / day;
+      return { p, list, total, debt, normal: total - debt, avg, left, budget: Number(state.monthlyBudget) || 0, end: total + avg * (left - 1), income: aiSum(aiIn(getProfileIncomes(), p)) };
+    }
+
+    const AI_ANSWERS = {
+      hello: () => 'هلا بيك! 👋 اسألني عن صرفك، حساباتك، ميزانيتك، ديونك أو أهدافك.',
+      thanks: () => 'بالخدمة دائماً 💚',
+      help: () => 'أكدر أجاوبك عن:\n• **الصرف:** «شكد صرفت على المواصلات الشهر الماضي؟»\n• **يوم محدد:** «شنو صرفت بتاريخ 18/12؟»\n• **المقارنة:** «قارن هذا الشهر بالشهر الماضي»\n• **التوقع:** «ميزانيتي تكفي لنهاية الشهر؟»\n• **الشراء:** «أكدر أشتري شي بـ 100 ألف؟»\n• **الديون:** «شكد باقي لأمي؟»\n• **الأهداف:** «إذا أدخر 100 ألف بالشهر شوكت أوصل للهدف؟»',
+      record: () => 'أني أجاوب على الأسئلة بس، وما أسجل مصاريف. للتسجيل استعمل زر «إضافة» بصفحة المصاريف.',
+
+      spend(c) {
+        const p = c.period || aiThisMonth();
+        let all = getProfileExpenses(), who = '';
+        if (c.account) { all = all.filter(e => e.accountId === c.account.id); who = ` من ${c.account.name}`; }
+        const base = aiIn(all, p);
+        if (c.topic) {
+          if (c.topic.unknown) return `ما لكيت أي مصروف باسم ${c.topic.label}. جرّب اسم الفئة أو كلمة كتبتها بتفاصيل المصروف.`;
+          const list = base.filter(c.topic.test), sum = aiSum(list);
+          if (!list.length) {
+            const last = all.filter(c.topic.test).sort((a, b) => b.date.localeCompare(a.date))[0];
+            return `ما عندك صرف على ${c.topic.label} ${p.label}${who}.${last ? `\nآخر مرة كانت ${aiDay(last.date)} بمبلغ ${aiM(last.amount)}.` : ''}`;
+          }
+          let t = `صرفت على ${c.topic.label} ${p.label}${who}: ${aiM(sum)} (${aiTimes(list.length)}).`;
+          if (p.kind !== 'day') t += `\nهذا ${aiPct(sum, aiSum(base))}% من صرفك بنفس الفترة، ومعدل المرة ${aiM(sum / list.length)}.`;
+          if (p.kind === 'month') {
+            const pp = aiPrevMonth(p), prev = aiSum(aiIn(all, pp).filter(c.topic.test));
+            if (prev) t += `\n${pp.label}: ${aiM(prev)}.`;
+            const lim = c.topic.cat && Number(c.topic.cat.limit);
+            if (lim && p.label === 'هذا الشهر') t += sum > lim ? `\n⚠️ تجاوزت حد الفئة (${aiM(lim)}) بـ ${aiM(sum - lim)}.` : `\nباقي من حد الفئة ${aiM(lim - sum)}.`;
+          }
+          if (c.topic.inNote && list.some(e => e.categoryId !== c.topic.cat.id)) t += '\nحسبت وياها مصاريف مسجلة بفئة ثانية لأن تفاصيلها تطابق.';
+          if (c.list || list.length <= 3) t += '\n\n' + aiLines(list, p.kind !== 'day');
+          return t;
+        }
+        if (!base.length) return `ما مسجل أي صرف ${p.label}${who}.`;
+        const sum = aiSum(base), debt = aiSum(base.filter(aiIsDebt));
+        let t = `صرفت ${p.label}${who}: ${aiM(sum)} (${aiTimes(base.length)}).`;
+        if (debt && debt < sum) t += `\nمنها ${aiM(debt)} ديون وسلف وأقساط، و${aiM(sum - debt)} مصاريف عادية.`;
+        if (c.list || p.kind === 'day') return t + '\n\n' + aiLines(base, p.kind !== 'day');
+        return t + '\n\nأعلى الفئات:\n' + aiByCat(base).slice(0, 4).map(x => `• ${x.cat.icon} ${x.cat.name}: ${aiM(x.sum)} (${aiPct(x.sum, sum)}%)`).join('\n');
+      },
+
+      topCat(c) {
+        const p = c.period || aiThisMonth(), list = aiIn(getProfileExpenses(), p), cats = aiByCat(list);
+        if (!cats.length) return `ما مسجل أي صرف ${p.label}.`;
+        const sum = aiSum(list);
+        if (c.least) { const x = cats[cats.length - 1]; return `أقل فئة صرفت عليها ${p.label}: ${x.cat.icon} ${x.cat.name} بمبلغ ${aiM(x.sum)}.`; }
+        let t = `أكثر صرفك ${p.label} راح على ${cats[0].cat.icon} **${cats[0].cat.name}**: ${aiM(cats[0].sum)} (${aiPct(cats[0].sum, sum)}% من صرفك).`;
+        if (cats.length > 1) t += '\n\nوبعدها:\n' + cats.slice(1, 5).map(x => `• ${x.cat.icon} ${x.cat.name}: ${aiM(x.sum)}`).join('\n');
+        const daily = aiByCat(list.filter(e => !aiIsDebt(e)))[0];
+        if (aiIsDebt({ categoryId: cats[0].cat.id }) && daily) t += `\n\nوإذا ما نحسب الديون والسلف، الأعلى هي ${daily.cat.icon} ${daily.cat.name}.`;
+        return t;
+      },
+
+      biggest(c) {
+        const p = c.period || aiThisMonth();
+        let list = aiIn(getProfileExpenses(), p);
+        if (c.topic && !c.topic.unknown) list = list.filter(c.topic.test);
+        if (!list.length) return `ما مسجل أي صرف ${p.label}.`;
+        const dir = c.least ? 1 : -1;
+        return `${c.least ? 'أصغر' : 'أكبر'} مصاريفك ${p.label}:\n` + [...list].sort((a, b) => dir * (a.amount - b.amount)).slice(0, 5)
+          .map((e, i) => { const k = getCategory(e.categoryId); return `${i + 1}. ${k.icon} ${e.note || k.name}: ${aiM(e.amount)} (${aiDay(e.date)})`; }).join('\n');
+      },
+
+      topDay(c) {
+        const p = c.period || aiThisMonth(), m = {};
+        aiIn(getProfileExpenses(), p).forEach(e => { m[e.date] = (m[e.date] || 0) + Number(e.amount); });
+        const d = Object.entries(m).sort((a, b) => (c.least ? 1 : -1) * (a[1] - b[1]));
+        if (!d.length) return `ما مسجل أي صرف ${p.label}.`;
+        return `${c.least ? 'أقل' : 'أكثر'} يوم صرفت بيه ${p.label}: **${aiDay(d[0][0])}** بمبلغ ${aiM(d[0][1])}.\n\n` + aiLines(getProfileExpenses().filter(e => e.date === d[0][0]), false);
+      },
+
+      average(c) {
+        const p = c.period || aiThisMonth();
+        let list = aiIn(getProfileExpenses(), p), on = '';
+        if (c.topic && !c.topic.unknown) { list = list.filter(c.topic.test); on = ` على ${c.topic.label}`; }
+        else list = list.filter(e => !aiIsDebt(e));
+        if (!list.length) return `ما مسجل صرف${on} ${p.label}.`;
+        const first = p.kind === 'all' ? [...list].sort((a, b) => a.date.localeCompare(b.date))[0].date : p.from;
+        const end = p.to > todayStr() ? todayStr() : p.to;
+        const days = Math.max(1, Math.round((aiDate(end) - aiDate(first)) / 864e5) + 1), sum = aiSum(list);
+        return `معدل صرفك${on} ${p.label}: ${aiM(sum / days)} باليوم.\nحسبته من ${aiM(sum)} على ${aiDaysTxt(days)}${on ? '' : '، بدون الديون والسلف والأقساط'}.`;
+      },
+
+      count(c) {
+        const p = c.period || aiThisMonth();
+        let list = aiIn(getProfileExpenses(), p);
+        if (c.topic) list = list.filter(c.topic.test);
+        const on = c.topic ? ` على ${c.topic.label}` : '';
+        return list.length ? `صرفت${on} ${p.label} **${list.length}** ${list.length > 2 && list.length < 11 ? 'مرات' : 'مرة'} بمجموع ${aiM(aiSum(list))}.` : `ولا مرة صرفت${on} ${p.label}.`;
+      },
+
+      last(c) {
+        let list = [...getProfileExpenses()].map((e, i) => ({ e, i })).sort((a, b) => b.e.date.localeCompare(a.e.date) || a.i - b.i).map(x => x.e);
+        if (c.topic) list = list.filter(c.topic.test);
+        if (!list.length) return `ما لكيت صرف${c.topic ? ` على ${c.topic.label}` : ''}.`;
+        const e = list[0], k = getCategory(e.categoryId), days = Math.round((aiDate(todayStr()) - aiDate(e.date)) / 864e5);
+        return `آخر صرف${c.topic ? ` على ${c.topic.label}` : ''}: ${k.icon} ${e.note || k.name} بمبلغ ${aiM(e.amount)}، ${aiDay(e.date)}${days > 1 ? ` (قبل ${aiDaysTxt(days)})` : ''}.\nالحساب: ${e.accountName || 'غير محدد'}.`;
+      },
+
+      compare(c) {
+        if (c.topic && c.topic.unknown) c.topic = null;
+        let [a, b] = c.periods.length > 1 ? c.periods : [aiThisMonth(), c.period && c.period.label !== 'هذا الشهر' ? c.period : aiPrevMonth(aiThisMonth())];
+        if (a.from < b.from) [a, b] = [b, a];
+        const f = c.topic && !c.topic.unknown ? c.topic.test : () => true, all = getProfileExpenses().filter(f);
+        const x = aiIn(all, a), y = aiIn(all, b), sx = aiSum(x), sy = aiSum(y), diff = sx - sy;
+        let t = `${c.topic && !c.topic.unknown ? c.topic.label + '\n' : ''}• ${a.label}: ${aiM(sx)} (${aiTimes(x.length)})\n• ${b.label}: ${aiM(sy)} (${aiTimes(y.length)})\n\n`;
+        if (!x.length && !y.length) return 'ما عندك صرف مسجل بالفترتين.';
+        t += diff === 0 ? 'الصرف متساوي.' : `صرفك ${a.label} ${diff > 0 ? 'أعلى' : 'أقل'} بـ ${aiM(Math.abs(diff))}${sy ? ` (${aiPct(Math.abs(diff), sy)}%)` : ''}.`;
+        if (!c.topic) {
+          const dx = aiSum(x.filter(aiIsDebt)), dy = aiSum(y.filter(aiIsDebt));
+          if (dx || dy) t += `\nبدون الديون والسلف: ${aiM(sx - dx)} مقابل ${aiM(sy - dy)}.`;
+          const m = {};
+          aiByCat(x).forEach(k => { m[k.cat.id] = { cat: k.cat, d: k.sum }; });
+          aiByCat(y).forEach(k => { (m[k.cat.id] = m[k.cat.id] || { cat: k.cat, d: 0 }).d -= k.sum; });
+          const s = Object.values(m).filter(k => k.d).sort((p, q) => Math.abs(q.d) - Math.abs(p.d)).slice(0, 4);
+          if (s.length) t += '\n\nأكبر التغييرات:\n' + s.map(k => `• ${k.cat.icon} ${k.cat.name}: ${k.d > 0 ? 'زاد' : 'نقص'} ${aiM(Math.abs(k.d))}`).join('\n');
+        }
+        if (a.to > todayStr()) t += `\n\n${a.label} بعده ما خلص، فالمقارنة مو نهائية.`;
+        return t;
+      },
+
+      income(c) {
+        const p = c.period || aiThisMonth(), list = aiIn(getProfileIncomes(), p);
+        if (!list.length) return `ما مسجل أي دخل ${p.label}.`;
+        const inc = aiSum(list), out = aiSum(aiIn(getProfileExpenses(), p));
+        return `دخلك ${p.label}: ${aiM(inc)}.\n` + list.slice(0, 10).map(i => `• ${i.title}: ${aiM(i.amount)} (${aiDay(i.date)})`).join('\n') + `\n\nصرفت منه ${aiM(out)}، والصافي ${aiM(inc - out)}.`;
+      },
+
+      net(c) {
+        const p = c.period || aiThisMonth(), i = aiSum(aiIn(getProfileIncomes(), p)), o = aiSum(aiIn(getProfileExpenses(), p));
+        const goals = getProfileGoals(), saved = goals.reduce((s, g) => s + (Number(g.savedAmount) || 0), 0);
+        return `${p.label}:\n• الدخل: ${aiM(i)}\n• الصرف: ${aiM(o)}\n• الصافي: ${aiM(i - o)}\n\n` +
+          (i > o ? `يعني وفّرت ${aiPct(i - o, i)}% من دخلك.` : i ? 'يعني صرفت أكثر من دخلك المسجل.' : 'ما مسجل دخل بهذه الفترة.') +
+          (goals.length ? `\nالمجموع بأهداف الادخار: ${aiM(saved)}.` : '');
+      },
+
+      accounts(c) {
+        if (c.account) return `رصيد ${c.account.name} (${c.account.type}): ${aiM(c.account.balance)}.`;
+        let list = getProfileAccounts(), kind = '';
+        if (c.cash) { list = list.filter(a => a.type === 'كاش'); kind = ' كاش'; } else if (c.card) { list = list.filter(a => a.type === 'بطاقة'); kind = ' بالبطاقات'; }
+        if (!list.length) return 'ما عندك حسابات مضافة.';
+        const sum = list.reduce((s, a) => s + (Number(a.balance) || 0), 0), owe = getProfileDebts().filter(d => d.direction === 'owe').reduce((s, d) => s + getDebtRemaining(d), 0);
+        return `عندك${kind}: ${aiM(sum)}\n` + [...list].sort((a, b) => b.balance - a.balance).map(a => `• ${a.name} (${a.type}): ${aiM(a.balance)}`).join('\n') +
+          (owe && !kind ? `\n\nوعليك التزامات ${aiM(owe)}، ${sum >= owe ? `يعني لو سددتها كلها يبقى ${aiM(sum - owe)}.` : `أكثر من رصيدك بـ ${aiM(owe - sum)}.`}` : '');
+      },
+
+      budget(c) {
+        const x = aiPace(), cat = c.topic && c.topic.cat;
+        if (cat) {
+          const s = aiSum(x.list.filter(e => e.categoryId === cat.id)), l = Number(cat.limit) || 0;
+          return l ? `حد ${c.topic.label}: ${aiM(l)}، وصرفت منه ${aiM(s)}.\n${s > l ? `⚠️ تجاوزته بـ ${aiM(s - l)}.` : `الباقي ${aiM(l - s)}.`}` : `ما محدد حد لفئة ${c.topic.label}. صرفت عليها هذا الشهر ${aiM(s)}.`;
+        }
+        if (!x.budget) return `ما محدد ميزانية شهرية. صرفك هذا الشهر ${aiM(x.total)}.`;
+        const r = x.budget - x.total;
+        let t = `ميزانيتك ${aiM(x.budget)}، وصرفت ${aiM(x.total)} (${aiPct(x.total, x.budget)}%).\n`;
+        t += r >= 0 ? `الباقي ${aiM(r)} لـ ${aiDaysTxt(x.left)}، يعني تكدر تصرف ${aiM(r / x.left)} باليوم.` : `⚠️ تجاوزتها بـ ${aiM(-r)}، وباقي ${aiDaysTxt(x.left)} على نهاية الشهر.`;
+        const by = aiByCat(x.list), over = by.filter(k => Number(k.cat.limit) && k.sum > Number(k.cat.limit));
+        if (over.length) t += '\n\nفئات تجاوزت حدها:\n' + over.map(k => `• ${k.cat.icon} ${k.cat.name}: ${aiM(k.sum)} من ${aiM(k.cat.limit)}`).join('\n');
+        return t;
+      },
+
+      forecast() {
+        const x = aiPace();
+        if (!x.list.length) return 'ما عندي صرف مسجل هذا الشهر حتى أتوقع.';
+        let t = `معدل صرفك العادي ${aiM(x.avg)} باليوم، وباقي ${aiDaysTxt(x.left)} على نهاية الشهر.\nإذا بقيت هيچ، يوصل صرفك تقريباً ${aiM(x.end)}.`;
+        if (x.budget) t += x.end > x.budget ? `\n\n⚠️ هذا أعلى من ميزانيتك بـ ${aiM(x.end - x.budget)}. ` + (x.budget > x.total ? `حتى تلتزم بيها، لا تعبر ${aiM((x.budget - x.total) / x.left)} باليوم.` : 'والميزانية خلصت فعلاً.') : `\n\nميزانيتك تكفي، ويبقى منها تقريباً ${aiM(x.budget - x.end)}.`;
+        return t + '\n\nالتوقع ما يشمل دفعات ديون أو سلف جديدة.';
+      },
+
+      afford(c) {
+        const x = aiPace(), A = c.amount, money = getTotalMyMoney();
+        if (!A) { const r = x.budget - x.total; return `${x.budget ? (r > 0 ? `باقي من ميزانيتك ${aiM(r)}، يعني ${aiM(r / x.left)} باليوم لنهاية الشهر.` : `ميزانيتك تجاوزتها بـ ${aiM(-r)}.`) : `رصيدك الكلي ${aiM(money)}.`}\nاكتبلي السعر حتى أحسبلك، مثلاً: «أكدر أشتري شي بـ 50 ألف؟»`; }
+        if (A > money) return `لا، المبلغ ${aiM(A)} أكبر من كل رصيدك (${aiM(money)}). ينقصك ${aiM(A - money)}.`;
+        const one = getProfileAccounts().filter(a => a.balance >= A).sort((a, b) => b.balance - a.balance);
+        let t = `رصيدك يكفي: عندك ${aiM(money)}، وبعد دفع ${aiM(A)} يبقى ${aiM(money - A)}.`;
+        t += one.length ? `\nتكدر تدفعه من: ${one.map(a => a.name).join('، ')}.` : '\nبس ما كو حساب واحد يكفي، تحتاج تحوّل بين حساباتك.';
+        if (x.budget) { const r = x.budget - x.total - A; t += r >= 0 ? `\nوتبقى ضمن ميزانيتك، والباقي منها ${aiM(r)}.` : `\n⚠️ لكن تتجاوز ميزانية الشهر بـ ${aiM(-r)}.`; }
+        const owe = getProfileDebts().filter(d => d.direction === 'owe').reduce((s, d) => s + getDebtRemaining(d), 0);
+        if (owe) t += `\nوتذكر عليك التزامات باقية ${aiM(owe)}.`;
+        return t;
+      },
+
+      debts(c) {
+        let list = c.debts && c.debts.length ? c.debts : getProfileDebts();
+        const named = !!(c.debts && c.debts.length);
+        if (!named && c.kind) list = list.filter(d => d.kind === c.kind);
+        if (!named && c.direction) list = list.filter(d => d.direction === c.direction);
+        const KN = { debt: 'دين', installment: 'قسط', advance: 'سلفة' };
+        if (c.paidQ) {
+          const p = c.period, pays = list.flatMap(d => (d.payments || []).map(x => ({ ...x, d }))).filter(x => !p || (x.date >= p.from && x.date <= p.to)).sort((a, b) => b.date.localeCompare(a.date));
+          if (!pays.length) return `ما مسجل دفعات${named ? ` لـ ${list[0].person}` : ''}${p ? ' ' + p.label : ''}.`;
+          return `مجموع الدفعات${named ? ` (${list.map(d => d.person).join('، ')})` : ''}${p ? ' ' + p.label : ''}: ${aiM(aiSum(pays))}\n` + pays.slice(0, 12).map(x => `• ${x.d.person}: ${aiM(x.amount)} (${aiDay(x.date)})`).join('\n') +
+            (named ? `\n\nالباقي: ${aiM(list.reduce((s, d) => s + getDebtRemaining(d), 0))}.` : '');
+        }
+        const open = list.filter(d => getDebtRemaining(d) > 0);
+        if (!open.length) return named ? `مسدد بالكامل: ${list.map(d => d.person).join('، ')} ✅` : c.direction === 'owed' ? 'ما كو أحد عليه دين إلك.' : 'ما عليك أي التزامات باقية ✅';
+        const line = d => `• ${d.person} (${KN[d.kind] || 'دين'}${d.direction === 'owed' ? '، إلك' : ''}): باقي ${aiM(getDebtRemaining(d))} من ${aiM(d.totalAmount)}`;
+        const owe = open.filter(d => d.direction === 'owe'), owed = open.filter(d => d.direction === 'owed'), S = l => l.reduce((s, d) => s + getDebtRemaining(d), 0);
+        let t = '';
+        if (owe.length) t += `الباقي عليك: ${aiM(S(owe))}\n` + owe.map(line).join('\n');
+        if (owed.length) t += `${t ? '\n\n' : ''}الباقي إلك: ${aiM(S(owed))}\n` + owed.map(line).join('\n');
+        if (c.amount && owe.length) t += `\n\nإذا تسدد ${aiM(c.amount)} بالشهر، تخلص خلال ${aiMonthsTxt(Math.ceil(S(owe) / c.amount))}.`;
+        else if (named && owe.length === 1) {
+          const pays = [...(owe[0].payments || [])].sort((a, b) => b.date.localeCompare(a.date));
+          if (pays.length) t += `\n\nآخر دفعة: ${aiM(pays[0].amount)}، ${aiDay(pays[0].date)}.` + (Number(pays[0].amount) ? `\nبنفس المبلغ كل شهر تخلص خلال ${aiMonthsTxt(Math.ceil(getDebtRemaining(owe[0]) / pays[0].amount))}.` : '');
+        }
+        return t;
+      },
+
+      goals(c) {
+        const list = c.goals && c.goals.length ? c.goals : getProfileGoals();
+        if (!list.length) return 'ما عندك أهداف ادخار. تكدر تضيف هدف من صفحة المدخرات.';
+        const x = aiPace(), net = x.income - x.total, per = c.amount || (net > 0 ? net : 0);
+        let t = list.map(g => {
+          const left = Math.max(0, g.targetAmount - g.savedAmount);
+          return `• ${g.icon || '🎯'} ${g.title}: ادخرت ${aiM(g.savedAmount)} من ${aiM(g.targetAmount)} (${aiPct(g.savedAmount, g.targetAmount)}%)` +
+            (left ? per ? `، والباقي يحتاج ${aiMonthsTxt(Math.ceil(left / per))}` : `، والباقي ${aiM(left)}` : ' ✅');
+        }).join('\n');
+        if (per) t += c.amount ? `\n\nحسبتها على ادخار ${aiM(per)} بالشهر لكل هدف وحده.` : `\n\nحسبتها على صافي هذا الشهر لحد الآن (${aiM(per)}) لكل هدف وحده. اكتب مبلغ ثاني إذا تريد، مثل: «إذا أدخر 100 ألف بالشهر».`;
+        return t;
+      },
+
+      advice() {
+        const from = daysAgoStr(29), list = aiIn(getProfileExpenses(), { from, to: todayStr() }).filter(e => !aiIsDebt(e));
+        if (list.length < 5) return 'بعد ما عندي مصاريف كافية حتى أنطيك نصيحة دقيقة. سجّل كم يوم وارجع اسألني.';
+        const x = aiPace(), cats = aiByCat(list), sum = aiSum(list), tips = [];
+        const rep = cats.filter(k => k.n >= 4).slice(0, 2);
+        rep.forEach(k => tips.push(`${k.cat.icon} **${k.cat.name}:** ${aiM(k.sum)} بآخر 30 يوم (${aiTimes(k.n)}). إذا قللتها الربع توفر ${aiM(k.sum / 4)} بالشهر.`));
+        const small = list.filter(e => e.amount <= 1500);
+        if (small.length >= 5) tips.push(`🪙 **المصاريف الصغيرة:** ${aiTimes(small.length)} بمبلغ 1,500 أو أقل، ومجموعها ${aiM(aiSum(small))}.`);
+        aiByCat(x.list).filter(k => Number(k.cat.limit) && k.sum > k.cat.limit && !aiIsDebt({ categoryId: k.cat.id })).slice(0, 2).forEach(k => tips.push(`⚠️ **${k.cat.name}** تجاوزت حدها هذا الشهر بـ ${aiM(k.sum - k.cat.limit)}.`));
+        const net = x.income - x.total, g = getProfileGoals().find(z => z.savedAmount < z.targetAmount);
+        if (net > 0 && g) tips.push(`🎯 صافيك هذا الشهر ${aiM(net)}. حوّل جزء منه لهدف «${g.title}» قبل ما ينصرف.`);
+        return `صرفك العادي بآخر 30 يوم ${aiM(sum)}، بدون الديون. هذا اللي أشوفه من أرقامك:\n\n` + tips.join('\n\n');
+      },
+
+      salary() {
+        const last = getProfileIncomes().filter(i => aiNorm(i.title).includes('راتب')).sort((a, b) => b.date.localeCompare(a.date))[0];
+        return `باقي ${aiDaysTxt(getDaysUntilSalary())} على موعد الراتب (يوم ${state.salaryDay} بالشهر).${last ? `\nآخر راتب مسجل: ${aiM(last.amount)}، ${aiDay(last.date)}.` : ''}`;
+      },
+
+      recurring() {
+        const l = (state.recurringTemplates || []).filter(r => (r.profile || 'شخصي') === state.profile);
+        return l.length ? `مصاريفك المتكررة: ${aiM(aiSum(l))} بالشهر\n` + l.map(r => `• ${r.title}: ${aiM(r.amount)}، يوم ${r.dayOfMonth}`).join('\n') : 'ما عندك مصاريف متكررة مسجلة.';
+      },
+
+      summary() {
+        const x = aiPace(), owe = getProfileDebts().filter(d => d.direction === 'owe').reduce((s, d) => s + getDebtRemaining(d), 0), top = aiByCat(x.list.filter(e => !aiIsDebt(e)))[0];
+        const r = x.budget - x.total;
+        return `وضعك المالي هذا الشهر:\n• الدخل: ${aiM(x.income)}\n• الصرف: ${aiM(x.total)}${x.debt ? ` (منها ${aiM(x.debt)} ديون وسلف)` : ''}\n• الصافي: ${aiM(x.income - x.total)}\n• رصيد الحسابات: ${aiM(getTotalMyMoney())}\n• الالتزامات الباقية: ${aiM(owe)}` +
+          (x.budget ? `\n\n${r >= 0 ? `باقي من الميزانية ${aiM(r)} لـ ${aiDaysTxt(x.left)}، يعني ${aiM(r / x.left)} باليوم.` : `⚠️ تجاوزت الميزانية بـ ${aiM(-r)}.`}` : '') +
+          (top ? `\nأعلى صرف عادي: ${top.cat.icon} ${top.cat.name} (${aiM(top.sum)}).` : '');
+      },
+
+      unknown: () => 'ما فهمت السؤال زين. جرّب تسألني مثل:\n• «شكد صرفت على الجكاير هالشهر؟»\n• «شنو صرفت أمس؟»\n• «شكد باقي عليّ ديون؟»\n• «حلل وضعي المالي»\n\nأو اكتب «مساعدة» حتى أعرضلك كل شي أعرفه.'
+    };
+
+    function aiIntent(q, c) {
+      const h = w => aiHas(q, w);
+      const spend = h('صرفت|صرف|اصرف|صرفي|صرفته|مصروف|مصروفي|مصاريف|مصاريفي|صارف|اشتريت|شريت|انفقت|انصرفت');
+      const owesWords = h('دين|ديون|ديوني|سلف|سلفه|سلفي|قسط|اقساط|اقساطي|التزامات|التزاماتي|يطلبني|يطلبوني|اطلبه|اطلبهم|اطلب|مطلوب|مديون');
+      const pay = h('سددت|سدد|تسديد|دفعت|دفعات|دفعه|دافع|مسدد|استلمت');
+      if (h('سجل|سجلي|ضيف|اضف|ضيفلي') && c.amount) return 'record';
+      if (h('مساعده|ساعدني|شتعرف|شتكدر') || /شنو (تعرف|تكدر|تسوي)|ماذا (تعرف|تستطيع)/.test(q)) return 'help';
+      if (h('قارن|قارنلي|مقارنه|الفرق|فرق|مقابل') || (c.periods.length > 1) || (h('اكثر من|اقل من|اعلي من') && c.period)) return 'compare';
+      if (h('ملخص|لخص|لخصلي|حلل|حللي|تحليل|وضعي|وضع|حالتي|تقرير|شلون اموري')) return 'summary';
+      if (h('اوفر|توفير|وفر|نصيحه|نصايح|انصحني|اقلل|تنصحني|اقتصد')) return 'advice';
+      if (h('راتب|الراتب') && h('شوكت|متي|باقي|كم يوم|موعد|يجي|ينزل')) return 'salary';
+      if (h('متكرره|متكرر|المتكرره')) return 'recurring';
+      if (h('اكدر|اقدر|استطيع|يكدر|ينفع|اكدرله') && !h('اوصل|اسدد|اخلص')) return 'afford';
+      if (c.goals.length || h('هدف|اهداف|اهدافي|هدفي') || (h('اوصل|ادخر|ادخار') && !h('ادخرت'))) return 'goals';
+      if (h('تكفي|يكفي|تكفيني|يكفيني|توقع|تتوقع|توقعاتك|اتوقع|متوقع|نهايه الشهر|اخر الشهر|لنهايه')) return 'forecast';
+      if (c.debts.length || (owesWords && !(spend && !pay))) {
+        if (/(يطلبني|يطلبوني)/.test(q) || h('علي|عليه')) c.direction = 'owe';
+        if (/(^|\s)(اطلب|اطلبه|اطلبهم)(?=\s|$)/.test(q) || h('الي|يرجعلي')) c.direction = 'owed';
+        c.kind = h('سلف|سلفه|سلفي') ? 'advance' : h('قسط|اقساط|اقساطي') ? 'installment' : null;
+        if ([h('سلف|سلفه'), h('قسط|اقساط|اقساطي'), h('دين|ديون|ديوني')].filter(Boolean).length > 1) c.kind = null;
+        else if (h('دين') || /ديون (?:لل|ال)?اشخاص/.test(q)) c.kind = c.kind || 'debt';
+        c.paidQ = pay && !h('باقي|بقي|متبقي|بعد');
+        return 'debts';
+      }
+      if (h('ميزانيه|ميزانيتي|ميزانية|حد|الحد|متبقي')) return 'budget';
+      if (h('ادخرت|مدخرات|مدخراتي|صافي|وفرت|الباقي من الراتب')) return 'net';
+      if (h('دخل|دخلي|راتب|راتبي|وارد|ايراد|ايرادات|قبضت|رواتب')) return 'income';
+      c.least = h('اقل|اصغر|ارخص');
+      if (h('اخر مره|اخر صرف|اخر مصروف|اخر عمليه|اخر شي')) return 'last';
+      if (h('شوكت|متي') && c.topic) return 'last';
+      if (h('معدل|متوسط|معدلي|يوميا') || /صرف\S* اليومي/.test(q)) return 'average';
+      if (/(كم|جم|شكد|عدد) ?(من )?(ال)?(مره|مرات)/.test(q) || h('عدد')) return 'count';
+      if (/(اكثر|اعلي|اقل|باي|اي) يوم/.test(q)) return 'topDay';
+      if (h('اكبر|اغلي|اصغر|ارخص') || /(اعلي|اكثر) (مبلغ|عمليه|مصروف)/.test(q)) return 'biggest';
+      if ((h('اكثر|اعلي|اقل') && !c.topic) || /(اكثر|اعلي|اقل) (فئه|شي|صرف)/.test(q) || (/وين (راح|راحت|تروح|يروح|دتروح|ديروح)/.test(q) && !c.topic)) return 'topCat';
+      const money = h('حساباتي|حسابات|حسابي|رصيد|رصيدي|اموالي|فلوسي|عندي|كاش|املك|بطاقاتي|باقي');
+      if (spend) return 'spend';
+      if (c.account && !h('صرفت')) return 'accounts';
+      if (money) return 'accounts';
+      if (/^(هلو|هلا|مرحبا|السلام عليكم|سلام|شلونك|صباح|مساء|هاي)/.test(q)) return 'hello';
+      if (h('شكرا|شكراً|مشكور|تسلم|عاشت|ممتاز')) return 'thanks';
+      return null;
+    }
+
+    function aiAnswer(question) {
+      const q = aiNorm(question);
+      const { list: periods, rest } = aiPeriods(q);
+      const c = { periods, period: periods[0] || null, amount: aiAmount(rest) };
+      c.debts = aiFind(rest, getProfileDebts(), d => d.person);
+      c.goals = aiFind(rest, getProfileGoals(), g => g.title);
+      const accs = aiFind(rest, getProfileAccounts(), a => a.name);
+      c.cash = aiHas(rest, 'كاش|نقد|نقدي'); c.card = aiHas(rest, 'بطاقه|بطاقات|بطاقاتي');
+      c.topic = aiTopic(rest);
+      // «البيت» اسم فئة واسم حساب: «من البيت» أو السؤال عن الرصيد يعني الحساب
+      const accHint = /(^|\s)(من|ب)\s?\S/.test(rest) || aiHas(rest, 'عندي|رصيد|حساب|بطاقه|محفظه|محفظتي|محفضتي|باقي');
+      const known = c.topic && !c.topic.unknown;
+      if (accs.length === 1 && (!known || accHint)) { c.account = accs[0]; if (!known || aiFind(c.topic.label, accs, a => a.name).length) c.topic = null; }
+      c.list = aiHas(rest, 'شنو|شنهي|ماذا|تفاصيل|اعرض|وريني|قائمه|عمليات|ما هي|ماهي');
+      let intent = aiIntent(rest, c);
+      if (c.account && intent !== 'spend' && !['accounts', 'last', 'record'].includes(intent)) c.account = null;
+
+      if (!intent) {
+        const follow = aiLast && !['hello', 'thanks', 'help', 'unknown', 'record'].includes(aiLast.intent);
+        const slot = c.period || (c.topic && !c.topic.unknown) || (c.amount && ['afford', 'goals', 'debts'].includes(aiLast && aiLast.intent));
+        if (!slot) intent = 'unknown';
+        else if (follow) {
+          intent = ['compare', 'accounts', 'summary', 'advice', 'forecast', 'salary', 'recurring'].includes(aiLast.intent) ? 'spend' : aiLast.intent;
+          if (intent === 'last' && c.period) intent = 'spend';
+          const o = aiLast.c;
+          if (!c.topic || c.topic.unknown) c.topic = o.topic;
+          c.period = c.period || o.period; c.account = c.account || o.account; c.list = o.list; c.least = o.least;
+          c.kind = o.kind; c.direction = o.direction; c.paidQ = o.paidQ;
+          if (!c.debts.length) c.debts = o.debts;
+          if (!c.goals.length) c.goals = o.goals;
+        } else intent = 'spend';
+      }
+      const text = AI_ANSWERS[intent](c);
+      if (intent !== 'unknown') aiLast = { intent, c };
+      return text;
+    }
+
+    function aiHTML(text) {
+      return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/\*\*(.+?)\*\*/g, '<b class="font-extrabold">$1</b>').replace(/\n/g, '<br>');
+    }
+
+    function syncAskBar() {
+      const on = currentTab === 'assistant', bar = document.getElementById('ask-bar'), main = document.getElementById('main-view');
+      bar.classList.toggle('hidden', !on);
+      main.style.paddingBottom = '';
+      if (!on) return;
+      bar.style.paddingBottom = document.getElementById('bottom-nav').offsetHeight + 8 + 'px';
+      const typed = document.getElementById('assistant-input').value.trim();
+      document.getElementById('ask-suggestions').classList.toggle('hidden', !!(aiChat.length || typed));
+      main.style.paddingBottom = bar.offsetHeight + 8 + 'px';
+    }
+
     function askSmartAssistant(question) {
       const q = question.trim();
       if (!q) return;
-      state.chatHistory.push({ sender: 'user', text: q });
-
-      const exps = getProfileExpenses();
-      const totalSpent = exps.reduce((s, e) => s + Number(e.amount), 0);
-      const remaining = state.monthlyBudget - totalSpent;
-      const myMoneyTotal = getTotalMyMoney();
-
-      const byCat = {};
-      exps.forEach(e => { byCat[e.categoryId] = (byCat[e.categoryId] || 0) + Number(e.amount); });
-      const sortedCats = Object.keys(byCat)
-        .map(id => ({ cat: getCategory(id), amt: byCat[id] }))
-        .sort((a, b) => b.amt - a.amt);
-
-      const debts = getProfileDebts();
-      const oweSum = debts.filter(d => d.direction === 'owe').reduce((s, d) => s + getDebtRemaining(d), 0);
-      const owedSum = debts.filter(d => d.direction === 'owed').reduce((s, d) => s + getDebtRemaining(d), 0);
-
-      let reply = '';
-      if (q.includes('أموالي') || q.includes('حساباتي')) {
-        const accLines = getProfileAccounts().map(a => `• ${a.name} (${a.type}): ${formatNum(a.balance)} ${state.currency}`).join('\n');
-        reply = `إجمالي ما تملكه في حساباتك هو ${formatNum(myMoneyTotal)} ${state.currency}:\n${accLines || 'لا توجد حسابات مضافة.'}`;
-      } else if (q.includes('أكثر') || q.includes('وين راح')) {
-        if (sortedCats.length > 0) {
-          const top = sortedCats[0];
-          reply = `أكثر صرف إلك حالياً هو على فئة (${top.cat.icon} ${top.cat.name}) بمبلغ ${formatNum(top.amt)} ${state.currency}.`;
-        } else {
-          reply = 'بعدك ما مسجل مصاريف كافية لتحديد أكثر فئة صرف.';
-        }
-      } else if (q.includes('شكد صرفت') || q.includes('صرفت')) {
-        reply = `إجمالي مصاريفك المسجلة هو ${formatNum(totalSpent)} ${state.currency} عبر ${exps.length} عملية.`;
-      } else if (q.includes('أوفر') || q.includes('وفر')) {
-        reply = `نصيحتي إلك: راقب أعلى فئة صرف عندك، وحدد سقف أسبوعي للمصاريف اليومية، واستفد من قسم «المدخرات» و«السجل» لمراجعة أي صرف غير ضروري.`;
-      } else {
-        reply = `ميزانيتك ${formatNum(state.monthlyBudget)} ${state.currency} والمتبقي ${formatNum(remaining)} ${state.currency}. وعليك ديون/سلف/أقساط متبقية ${formatNum(oweSum)} ${state.currency} وإلك ${formatNum(owedSum)} ${state.currency}.`;
-      }
-
-      state.chatHistory.push({ sender: 'bot', text: reply });
-      saveState();
+      let text;
+      try { text = aiAnswer(q); } catch (e) { console.error(e); text = 'صار خلل وأني أحسب الجواب. جرّب تكتب السؤال بطريقة ثانية.'; }
+      aiChat.push({ sender: 'user', text: q }, { sender: 'bot', text });
+      document.getElementById('assistant-input').value = '';
       render();
+      const main = document.getElementById('main-view'), rows = document.querySelectorAll('#chat-box > div'), mine = rows[rows.length - 2];
+      if (!mine) return;
+      const head = main.querySelector('header').offsetHeight;
+      main.scrollTop += mine.getBoundingClientRect().top - main.getBoundingClientRect().top - head - 4;
+      if (!motionOff()) [mine, rows[rows.length - 1]].forEach((el, i) => el.animate(
+        [{ opacity: 0, transform: `translateY(${MOTION.rise}px)` }, { opacity: 1, transform: 'translateY(0)' }],
+        { duration: MOTION.item, delay: i * 120, easing: 'ease-out', fill: 'backwards' }));
+    }
+
+    function newAiChat() {
+      aiChat = [];
+      aiLast = null;
+      document.getElementById('assistant-input').value = '';
+      if (currentTab === 'assistant') { render(); document.getElementById('main-view').scrollTop = 0; }
     }
 
     function handleAssistantSubmit(e) {
       e.preventDefault();
-      const input = document.getElementById('assistant-input');
-      const val = input.value.trim();
-      if (!val) return;
-      input.value = '';
-      askSmartAssistant(val);
+      askSmartAssistant(document.getElementById('assistant-input').value);
     }
+
+    // الخروج من التطبيق ثم الرجوع إليه يبدأ محادثة جديدة
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && aiChat.length) newAiChat();
+    });
 
     // ==========================================
     // 8. التهيئة الفورية (Zero-Latency Boot)
