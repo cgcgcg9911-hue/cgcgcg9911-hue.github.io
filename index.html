@@ -424,7 +424,7 @@
     // ==========================================
     const STORAGE_KEY = 'masarifi_app_v4_data';
     const MAX_SAVED_THEMES = 20;
-    const APP_VERSION = '4.0.23';
+    const APP_VERSION = '4.0.26';
 
     // التاريخ بتوقيت الجهاز نفسه (وليس غرينتش)
     const localDateStr = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -520,8 +520,10 @@
       currency: 'د.ع',
       usdRate: 1500,
       monthlyBudget: 500000,
-      salaryDay: 1,
+      salaryDay: 5, // اليوم المتوقع للراتب، والبداية الفعلية في monthStarts
       monthlyReset: true,
+      monthStarts: null, // {'2026-12': '2026-12-05'} بداية كل شهر كما أكدها المستخدم
+      monthAskLater: '',
       showDebtsCardOnHome: true,
       showSmartBanner: true,
       reminders: {
@@ -930,13 +932,123 @@
       };
     }
 
+    // ---------- الشهر المالي: يبدأ من اليوم الذي يؤكد فيه المستخدم وصول الراتب ----------
+    // موعد الراتب غير ثابت، لذلك لا يُصفَّر الشهر وحده في اليوم المتوقع: يستمر الشهر الحالي حتى التأكيد.
+    const MONTHS_AR = ['كانون الثاني', 'شباط', 'آذار', 'نيسان', 'أيار', 'حزيران', 'تموز', 'آب', 'أيلول', 'تشرين الأول', 'تشرين الثاني', 'كانون الأول'];
+    const isoDate = iso => new Date(iso + 'T00:00:00');
+    const addDays = (iso, n) => { const d = isoDate(iso); d.setDate(d.getDate() + n); return localDateStr(d); };
+    const daysBetween = (a, b) => Math.round((isoDate(b) - isoDate(a)) / 864e5);
+    const monthKeyAdd = (key, n) => { const [y, m] = key.split('-').map(Number); return localDateStr(new Date(y, m - 1 + n, 1)).slice(0, 7); };
+    const dayLabel = iso => { const d = isoDate(iso); return `${d.getDate()} ${MONTHS_AR[d.getMonth()]}`; };
+    const monthName = key => MONTHS_AR[Number(key.slice(5)) - 1];
+
+    function expectedStart(key) {
+      if (!state.monthlyReset) return key + '-01';
+      const [y, m] = key.split('-').map(Number), last = new Date(y, m, 0).getDate();
+      return `${key}-${String(Math.min(last, Math.max(1, Number(state.salaryDay) || 1))).padStart(2, '0')}`;
+    }
+    function monthStart(key) {
+      return (state.monthlyReset && state.monthStarts && state.monthStarts[key]) || expectedStart(key);
+    }
+    // الشهر الجاري، وawaiting = مفتاح الشهر الذي حان موعد راتبه ولم يؤكَّد بعد
+    function currentMonth() {
+      const today = todayStr(), cal = today.slice(0, 7);
+      const cand = today >= expectedStart(cal) ? cal : monthKeyAdd(cal, -1);
+      if (!state.monthlyReset) return { key: cand, awaiting: null };
+      const sure = k => { const v = (state.monthStarts || {})[k]; return v && v <= today; };
+      const next = monthKeyAdd(cand, 1);
+      if (sure(next)) return { key: next, awaiting: null };
+      if (sure(cand)) return { key: cand, awaiting: null };
+      return { key: monthKeyAdd(cand, -1), awaiting: cand };
+    }
+    function monthRange(key) {
+      const cur = currentMonth().key, from = monthStart(key);
+      if (key !== cur) return { from, to: addDays(monthStart(monthKeyAdd(key, 1)), -1) };
+      const end = addDays(expectedStart(monthKeyAdd(key, 1)), -1);
+      return { from, to: end > todayStr() ? end : todayStr() };
+    }
+    function inMonth(dateStr, back = 0) {
+      const r = monthRange(monthKeyAdd(currentMonth().key, -back)), d = String(dateStr).slice(0, 10);
+      return d >= r.from && d <= r.to;
+    }
+    // للنسخ التي سبقت هذه الميزة: الشهر الجاري يُعد مبدوءاً من يومه المتوقع
+    function ensureMonthStarts() {
+      if (state.monthStarts) return;
+      if (Number(state.salaryDay) === 1) state.salaryDay = 5;
+      const today = todayStr(), cal = today.slice(0, 7), key = today >= expectedStart(cal) ? cal : monthKeyAdd(cal, -1);
+      state.monthStarts = { [key]: expectedStart(key) };
+      // لا نحفظ إن كان التخزين فارغاً، حتى لا نطمس النسخة الاحتياطية قبل استرجاعها
+      if (localStorage.getItem(STORAGE_KEY)) saveState();
+    }
+
     function getDaysUntilSalary() {
-      const now = new Date();
-      let nextSalary = new Date(now.getFullYear(), now.getMonth(), state.salaryDay || 1);
-      if (nextSalary <= now) {
-        nextSalary = new Date(now.getFullYear(), now.getMonth() + 1, state.salaryDay || 1);
-      }
-      return Math.ceil(Math.abs(nextSalary - now) / (1000 * 60 * 60 * 24));
+      const today = todayStr(), cur = currentMonth();
+      if (cur.awaiting) return 0;
+      if (state.monthlyReset) return Math.max(0, daysBetween(today, expectedStart(monthKeyAdd(cur.key, 1))));
+      const day = k => { const [y, m] = k.split('-').map(Number); return `${k}-${String(Math.min(new Date(y, m, 0).getDate(), Number(state.salaryDay) || 1)).padStart(2, '0')}`; };
+      const cal = today.slice(0, 7), d = day(cal);
+      return daysBetween(today, d > today ? d : day(monthKeyAdd(cal, 1)));
+    }
+    function salaryText() {
+      const cur = currentMonth();
+      const n = getDaysUntilSalary(), t = cur.awaiting ? 'بانتظار الراتب' : `باقي ${n === 1 ? 'يوم واحد' : n === 2 ? 'يومان' : n < 11 ? `${n} أيام` : `${n} يوم`} على الراتب`;
+      return state.monthlyReset ? `${t} • الشهر من ${dayLabel(monthStart(cur.key))}` : t;
+    }
+
+    function monthAskCard() {
+      const cur = currentMonth();
+      if (!cur.awaiting || state.monthAskLater === todayStr()) return '';
+      return `
+        <section class="card-soft p-4 mb-3.5">
+          <div class="text-sm font-extrabold text-main">💼 هل وصل راتبك؟</div>
+          <div class="text-xs font-bold text-sub mt-1 mb-3 leading-relaxed">عند وصوله يبدأ شهر جديد وتتصفّر المصاريف. إلى ذلك الوقت يستمر الشهر الحالي.</div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <button onclick="openMonthStartSheet()" class="accent-action-btn py-3 rounded-2xl text-xs font-extrabold">نعم، وصل</button>
+            <button onclick="askSalaryLater()" class="bg-soft-box text-main tactile-btn py-3 rounded-2xl text-xs font-extrabold">بعده ما وصل</button>
+          </div>
+        </section>`;
+    }
+    function askSalaryLater() {
+      state.monthAskLater = todayStr();
+      saveState();
+      render();
+      showToast('سأسألك غداً');
+    }
+
+    function openMonthStartSheet(edit) {
+      const cur = currentMonth(), key = edit ? cur.key : cur.awaiting || monthKeyAdd(cur.key, 1);
+      const min = addDays(monthStart(monthKeyAdd(key, -1)), 1), today = todayStr();
+      openModal(`
+        <div class="bottom-sheet-panel w-full max-w-[430px] rounded-t-[32px] sm:rounded-[32px] p-5">
+          <div class="sheet-handle w-10 h-1.5 bg-[var(--border-card)] rounded-full mx-auto mb-3 cursor-grab"></div>
+          <h2 class="text-base font-extrabold text-main text-center">${edit ? 'تعديل بداية الشهر الحالي' : 'بدء شهر جديد'}</h2>
+          <p class="text-xs font-bold text-sub text-center mt-1 mb-4 leading-relaxed">${edit ? 'اختر اليوم الذي وصل فيه راتب هذا الشهر.' : 'في أي يوم وصل الراتب؟ يُحسب الشهر الجديد من ذلك اليوم.'}</p>
+          <input id="month-start-date" type="date" min="${min}" max="${today}" value="${edit ? monthStart(key) : today}" class="w-full bg-soft-box rounded-2xl px-4 py-3 text-sm font-extrabold text-main focus:outline-none" style="-webkit-appearance:none;appearance:none;min-width:0;min-height:48px" />
+          <p class="text-[11px] font-bold text-muted mt-2 leading-relaxed">لا يُحذف شيء. مصاريف الشهر السابق تبقى في السجل والتحليل، وأرصدة حساباتك لا تتغير.</p>
+          <button onclick="saveMonthStart('${key}', '${min}')" class="accent-action-btn w-full mt-4 py-3.5 rounded-2xl font-extrabold text-sm">${edit ? 'حفظ' : 'ابدأ الشهر الجديد'}</button>
+          ${edit ? `<button onclick="cancelMonthStart('${key}')" class="w-full mt-2 py-3 rounded-2xl text-xs font-extrabold text-[#E53935] tactile-btn">الراتب لم يصل، ارجع إلى الشهر السابق</button>` : ''}
+          <button onclick="closeModal()" class="w-full mt-1 py-3 rounded-2xl text-xs font-extrabold text-muted tactile-btn">إلغاء</button>
+        </div>`);
+    }
+    function saveMonthStart(key, min) {
+      const v = document.getElementById('month-start-date').value;
+      if (!v || v < min || v > todayStr()) { showToast(`اختر يوماً بين ${dayLabel(min)} واليوم`); return; }
+      state.monthStarts = { ...(state.monthStarts || {}), [key]: v };
+      saveState();
+      closeModal();
+      render();
+      showToast(`الشهر يبدأ من ${dayLabel(v)}`);
+    }
+    function cancelMonthStart(key) {
+      // تثبيت بداية الشهر السابق حتى لا تتغير عند الرجوع إليه
+      const prev = monthKeyAdd(key, -1), all = { ...state.monthStarts, [prev]: monthStart(prev) };
+      delete all[key];
+      state.monthStarts = all;
+      state.monthAskLater = '';
+      saveState();
+      closeModal();
+      render();
+      showToast('رجعنا إلى الشهر السابق');
     }
 
     function formatArabicDate(dateStr) {
@@ -978,13 +1090,10 @@
         return new Date(dateStr) >= startOfWeek;
       }
       if (filterKey === 'thisMonth') {
-        const d = new Date(dateStr);
-        return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+        return inMonth(dateStr);
       }
       if (filterKey === 'lastMonth') {
-        const d = new Date(dateStr);
-        const prevMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-        return d.getMonth() === prevMonth.getMonth() && d.getFullYear() === prevMonth.getFullYear();
+        return inMonth(dateStr, 1);
       }
       if (filterKey === 'thisYear') {
         return new Date(dateStr).getFullYear() === now.getFullYear();
@@ -1413,10 +1522,7 @@
       const allIncs = getProfileIncomes();
       const now = new Date();
 
-      const monthExps = allExps.filter(e => {
-        const d = new Date(e.date);
-        return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
-      });
+      const monthExps = allExps.filter(e => inMonth(e.date));
 
       const periodExps = allExps.filter(e => isDateInPeriod(e.date, expenseFilter));
       const periodTotal = periodExps.reduce((s, e) => s + Number(e.amount), 0);
@@ -1475,6 +1581,7 @@
           </div>
         </header>
 
+        ${monthAskCard()}
         <!-- Primary Summary Card (Bold Numbers) -->
         <section class="card-soft p-5 mb-3.5">
           ${state.moneyMode === 'balance' ? `
@@ -1491,7 +1598,7 @@
             </div>
             <div class="flex items-center justify-between text-xs pt-2 border-t border-[var(--border-card)]">
               <span class="text-sub font-extrabold">صرف هذا الشهر: <strong class="text-main">${formatNum(monthTotal)}</strong></span>
-              <span class="text-muted font-extrabold">باقي ${getDaysUntilSalary()} يوم على الراتب</span>
+              <span class="text-muted font-extrabold">${salaryText()}</span>
             </div>
           ` : `
             <div class="flex items-center justify-between mb-1">
@@ -1525,7 +1632,7 @@
               </div>
             </div>
             <div class="text-[11px] text-muted mt-1 font-extrabold">
-              باقي ${getDaysUntilSalary()} يوم على الراتب
+              ${salaryText()}
             </div>
           `}
         </section>
@@ -1846,14 +1953,8 @@
       const expenses = getProfileExpenses();
       const now = new Date();
 
-      const monthIncomes = incomes.filter(i => {
-        const d = new Date(i.date);
-        return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
-      });
-      const monthExpenses = expenses.filter(e => {
-        const d = new Date(e.date);
-        return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
-      });
+      const monthIncomes = incomes.filter(i => inMonth(i.date));
+      const monthExpenses = expenses.filter(e => inMonth(e.date));
 
       const totalIncome = monthIncomes.reduce((s, i) => s + Number(i.amount), 0);
       const totalExpense = monthExpenses.reduce((s, e) => s + Number(e.amount), 0);
@@ -2017,14 +2118,10 @@
       const monthsAr = ['كانون الثاني','شباط','آذار','نيسان','أيار','حزيران','تموز','آب','أيلول','تشرين الأول','تشرين الثاني','كانون الأول'];
       const monthlyBars = [];
       for (let i = 5; i >= 0; i--) {
-        const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
         const sum = allExps
-          .filter(e => {
-            const ed = new Date(e.date);
-            return ed.getMonth() === d.getMonth() && ed.getFullYear() === d.getFullYear();
-          })
+          .filter(e => inMonth(e.date, i))
           .reduce((s, e) => s + Number(e.amount), 0);
-        monthlyBars.push({ label: monthsAr[d.getMonth()], value: sum, isCurrent: i === 0 });
+        monthlyBars.push({ label: monthName(monthKeyAdd(currentMonth().key, -i)), value: sum, isCurrent: i === 0 });
       }
       const maxBar = Math.max(...monthlyBars.map(b => b.value), 1);
 
@@ -2417,10 +2514,7 @@
 
     function renderBudgetView() {
       const now = new Date();
-      const monthExps = getProfileExpenses().filter(e => {
-        const d = new Date(e.date);
-        return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
-      });
+      const monthExps = getProfileExpenses().filter(e => inMonth(e.date));
 
       const totalSpent = monthExps.reduce((s, e) => s + Number(e.amount), 0);
       const remaining = state.monthlyBudget - totalSpent;
@@ -2518,13 +2612,10 @@
       const cat = getCategory(selectedCategoryDetailId);
       const now = new Date();
       const monthsAr = ['كانون الثاني','شباط','آذار','نيسان','أيار','حزيران','تموز','آب','أيلول','تشرين الأول','تشرين الثاني','كانون الأول'];
-      const currentMonthName = monthsAr[now.getMonth()];
+      const currentMonthName = monthName(currentMonth().key);
 
       const catExps = getProfileExpenses()
-        .filter(e => {
-          const d = new Date(e.date);
-          return e.categoryId === cat.id && d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
-        })
+        .filter(e => e.categoryId === cat.id && inMonth(e.date))
         .sort((a, b) => new Date(b.date) - new Date(a.date));
 
       const totalSpent = catExps.reduce((s, e) => s + Number(e.amount), 0);
@@ -2993,7 +3084,7 @@
                 </div>
                 <div>
                   <div class="font-extrabold text-sm text-main">تصفير شهري</div>
-                  <div class="text-xs font-bold text-muted">المصاريف والدخل يبدون من الصفر كل شهر</div>
+                  <div class="text-xs font-bold text-muted">عند وصول الراتب يبدأ شهر جديد من الصفر. إذا أطفأته يبدأ الشهر من يوم 1</div>
                 </div>
               </div>
               <input type="checkbox" ${state.monthlyReset ? 'checked' : ''} onchange="toggleMonthlyReset(this.checked)" class="w-6 h-6 accent-[#4CAF50]" />
@@ -3005,8 +3096,8 @@
                   <i data-lucide="calendar-days" class="w-5 h-5"></i>
                 </div>
                 <div>
-                  <div class="font-extrabold text-sm text-main">حدد موعد بداية الشهر</div>
-                  <div class="text-xs font-bold text-muted">مثلاً يوم ما يوصلك الراتب</div>
+                  <div class="font-extrabold text-sm text-main">الموعد المتوقع للراتب</div>
+                  <div class="text-xs font-bold text-muted">من هذا اليوم يسألك التطبيق: هل وصل راتبك؟</div>
                 </div>
               </div>
               <select onchange="setSalaryDay(this.value)" class="tab-pill-active px-3 py-1.5 rounded-xl text-xs font-extrabold focus:outline-none">
@@ -3015,6 +3106,14 @@
                 `).join('')}
               </select>
             </div>
+            ${state.monthlyReset ? `
+            <div class="p-4 flex items-center justify-between gap-2">
+              <div>
+                <div class="font-extrabold text-sm text-main">بداية الشهر الحالي: ${dayLabel(monthStart(currentMonth().key))}</div>
+                <div class="text-xs font-bold text-muted">${currentMonth().awaiting ? 'بانتظار الراتب لبدء شهر جديد' : 'عدّلها إذا وصل الراتب بيوم آخر'}</div>
+              </div>
+              <button onclick="openMonthStartSheet(${currentMonth().awaiting ? '' : 'true'})" class="tab-pill-active tactile-btn px-3 py-2 rounded-xl text-xs font-extrabold shrink-0">${currentMonth().awaiting ? 'وصل الراتب' : 'تعديل'}</button>
+            </div>` : ''}
           </div>
         </section>
 
@@ -3117,9 +3216,9 @@
           </div>
 
           <div class="w-full h-3.5 rounded-full overflow-hidden flex bg-soft-box mb-2.5">
-            ${draftThemeSlots.map(s => {
+            ${draftThemeSlots.map((s, i) => {
               const w = Math.max(0, Math.min(100, Number(s.percent) || 0));
-              return `<div class="h-full transition-all duration-200" style="width:${w}%; background:${s.color}"></div>`;
+              return `<div data-slot-fill="${i}" class="h-full transition-all duration-200" style="width:${w}%; background:${s.color}"></div>`;
             }).join('')}
           </div>
 
@@ -3142,7 +3241,7 @@
               <div class="card-soft p-4">
                 <div class="flex items-center justify-between mb-3">
                   <div class="flex items-center gap-2.5">
-                    <span class="w-7 h-7 rounded-xl flex items-center justify-center text-xs font-extrabold shadow-sm border border-black/10" style="background:${slot.color}; color:${contrastText}">
+                    <span data-slot-fill="${idx}" data-ink class="w-7 h-7 rounded-xl flex items-center justify-center text-xs font-extrabold shadow-sm border border-black/10" style="background:${slot.color}; color:${contrastText}">
                       ${slot.percent}%
                     </span>
                     <input type="text" value="${slot.label}" onchange="updateSlotLabel(${idx}, this.value)"
@@ -3158,14 +3257,14 @@
                 <div class="grid grid-cols-12 gap-2.5 items-center mb-3">
                   <div class="col-span-3">
                     <label class="block text-[10px] font-extrabold text-muted mb-1">واجهة الألوان</label>
-                    <input type="color" value="${normalizeHex(slot.color) || '#37df10'}"
+                    <input type="color" data-slot-field="${idx}" value="${normalizeHex(slot.color) || '#37df10'}"
                       oninput="updateSlotColor(${idx}, this.value)"
                       class="w-full h-10 rounded-xl cursor-pointer bg-transparent border-0" />
                   </div>
 
                   <div class="col-span-5">
                     <label class="block text-[10px] font-extrabold text-muted mb-1">رمز اللون (HEX)</label>
-                    <input type="text" value="${slot.color}" placeholder="#37df10"
+                    <input type="text" data-slot-field="${idx}" value="${slot.color}" placeholder="#37df10"
                       onchange="updateSlotColor(${idx}, this.value)"
                       class="w-full bg-soft-box rounded-xl px-2.5 py-2 text-xs font-mono font-extrabold text-main focus:outline-none" dir="ltr" />
                   </div>
@@ -3181,9 +3280,9 @@
                   </div>
                 </div>
 
-                <div class="px-3 py-2 rounded-xl text-[11px] font-extrabold flex items-center justify-between" style="background:${slot.color}; color:${contrastText}">
+                <div data-slot-fill="${idx}" data-ink class="px-3 py-2 rounded-xl text-[11px] font-extrabold flex items-center justify-between" style="background:${slot.color}; color:${contrastText}">
                   <span>معاينة التباين التلقائي للنص</span>
-                  <span>${slot.color.toUpperCase()}</span>
+                  <span data-slot-code="${idx}">${slot.color.toUpperCase()}</span>
                 </div>
               </div>
             `;
@@ -3260,7 +3359,11 @@
         return;
       }
       draftThemeSlots[idx].color = norm;
-      render();
+      // تحديث في المكان: إعادة رسم الصفحة تحذف حقل اللون فتغلق نافذة الألوان على الآيفون
+      const ink = getContrastingTextColor(norm), all = k => document.querySelectorAll(`[data-slot-${k}="${idx}"]`);
+      all('fill').forEach(el => { el.style.background = norm; if (el.dataset.ink !== undefined) el.style.color = ink; });
+      all('code').forEach(el => { el.textContent = norm.toUpperCase(); });
+      all('field').forEach(el => { if (el !== document.activeElement || el.type !== 'color') el.value = norm; });
     }
 
     function updateSlotPercent(idx, val) {
@@ -4723,6 +4826,7 @@
 
     // يوزّع الدفعات على فئاتها حسب نوع الدين المرتبط، وما لا يُعرف نوعه يبقى حتى يحدده المستخدم
     function syncDebtCategories() {
+      ensureMonthStarts();
       const own = [MIXED_CATEGORY_ID, ...Object.values(DEBT_CATEGORIES).map(c => c.id)];
       const kindByPayment = {};
       state.debts.forEach(d => (d.payments || []).forEach(p => { kindByPayment[p.id] = d.kind || 'debt'; }));
@@ -4985,7 +5089,10 @@
       lastCreatedTx = { logId, title: `دخل ${formatNum(amount)} (${title})` };
       saveState();
       render();
-      openPostSaveUndoSheet(lastCreatedTx.title);
+      // تسجيل الراتب قرب موعده: نسأل مباشرة عن بداية الشهر الجديد
+      const isSalary = tempIncomeType === 'fixed' || aiNorm(title).includes('راتب');
+      if (isSalary && state.monthlyReset && getDaysUntilSalary() <= 7) openMonthStartSheet();
+      else openPostSaveUndoSheet(lastCreatedTx.title);
     }
 
     function deleteIncome(id) {
@@ -5214,34 +5321,57 @@
       render();
     }
 
+    // «سجّل الآن»: يسأل كل مرة من أي حساب يُدفع، والضغط على الحساب يسجّل ويخصم
     function applyRecurringNow(recId) {
       const rec = state.recurringTemplates.find(r => r.id === recId);
       if (!rec) return;
-      const expId = 'exp-' + Date.now();
+      const accs = getProfileAccounts();
+      if (!accs.length) { saveRecurringNow(recId, ''); return; }
+      const amount = Number(rec.amount) || 0;
+      openModal(`
+        <div class="bottom-sheet-panel w-full max-w-[430px] rounded-t-[32px] sm:rounded-[32px] p-5">
+          <div class="sheet-handle w-10 h-1.5 bg-[var(--border-card)] rounded-full mx-auto mb-3 cursor-grab"></div>
+          <div class="text-center mb-4">
+            <h2 class="text-base font-extrabold text-main">من أي حساب تدفع؟</h2>
+            <p class="text-xs font-bold text-sub mt-1">${rec.title} — ${formatNum(amount)} ${state.currency}</p>
+          </div>
+          <div class="space-y-2 overflow-y-auto" style="max-height:52vh">
+            ${accs.map(a => `
+              <button onclick="saveRecurringNow('${rec.id}', '${a.id}')" class="w-full bg-soft-box tactile-btn rounded-2xl px-4 py-3 flex items-center justify-between gap-3 text-right">
+                <span class="min-w-0">
+                  <span class="block text-sm font-extrabold text-main">${a.name}</span>
+                  <span class="block text-[11px] font-bold ${Number(a.balance) < amount ? 'text-[#E53935]' : 'text-muted'}">${Number(a.balance) < amount ? 'الرصيد لا يكفي' : a.type}</span>
+                </span>
+                <span class="text-sm font-extrabold text-main shrink-0">${formatNum(a.balance)} ${state.currency}</span>
+              </button>`).join('')}
+          </div>
+          <button onclick="saveRecurringNow('${rec.id}', '')" class="w-full mt-3 py-3 rounded-2xl text-xs font-extrabold text-sub tactile-btn">تسجيل بدون خصم من أي حساب</button>
+          <button onclick="closeModal()" class="w-full mt-1 py-3 rounded-2xl text-xs font-extrabold text-muted tactile-btn">إلغاء</button>
+        </div>
+      `);
+    }
+
+    function saveRecurringNow(recId, accId) {
+      const rec = state.recurringTemplates.find(r => r.id === recId);
+      if (!rec) return;
+      const acc = state.accounts.find(a => a.id === accId);
+      const amount = Number(rec.amount) || 0, expId = 'exp-' + Date.now(), logId = 'log-' + Date.now();
+      const accountName = acc ? `${acc.name} (${acc.type})` : 'بدون حساب';
       state.expenses.unshift({
-        id: expId,
-        amount: rec.amount,
-        categoryId: rec.categoryId,
-        paymentMethod: rec.paymentMethod || 'كاش',
-        note: rec.title,
-        date: todayStr(),
-        recurring: true,
-        profile: state.profile
+        id: expId, amount, categoryId: rec.categoryId,
+        paymentMethod: acc ? payMethodOf(acc) : rec.paymentMethod || 'كاش',
+        accountId: acc ? acc.id : null, accountName,
+        note: rec.title, date: todayStr(), recurring: true, profile: state.profile
       });
+      if (acc) adjustAccountBalance(acc.id, -amount);
       state.activityLog.unshift({
-        id: 'log-' + Date.now(),
-        type: 'expense',
-        refId: expId,
-        title: `${rec.title} (متكرر)`,
-        amount: rec.amount,
-        accountName: rec.paymentMethod || 'كاش',
-        date: todayStr(),
-        profile: state.profile,
-        reverted: false
+        id: logId, type: 'expense', refId: expId, title: `${rec.title} (متكرر)`, amount,
+        accountId: acc ? acc.id : null, accountName, date: todayStr(), profile: state.profile, reverted: false
       });
+      lastCreatedTx = { logId, title: `${rec.title} (${formatNum(amount)})` };
       saveState();
-      showToast(`تم تسجيل "${rec.title}"`);
       render();
+      openPostSaveUndoSheet(`${lastCreatedTx.title} — ${accountName}`);
     }
 
     function deleteRecurring(recId) {
@@ -5538,6 +5668,7 @@
     function toggleMonthlyReset(val) {
       state.monthlyReset = val;
       saveState();
+      render();
     }
 
     function setSalaryDay(day) {
@@ -5918,13 +6049,15 @@
       return `${AI_DAYS[d.getDay()]} ${d.getDate()} ${AI_MONTHS[d.getMonth()]}${d.getFullYear() !== new Date().getFullYear() ? ' ' + d.getFullYear() : ''}`;
     }
     function aiMonthPeriod(y, m) {
-      const a = new Date(y, m, 1), b = new Date(y, m + 1, 0), n = new Date();
-      const back = (n.getFullYear() - a.getFullYear()) * 12 + n.getMonth() - a.getMonth();
-      return { from: localDateStr(a), to: localDateStr(b), kind: 'month',
-        label: back === 0 ? 'هذا الشهر' : back === 1 ? 'الشهر الماضي' : `شهر ${AI_MONTHS[a.getMonth()]}${a.getFullYear() !== n.getFullYear() ? ' ' + a.getFullYear() : ''}` };
+      const key = localDateStr(new Date(y, m, 1)).slice(0, 7), cur = currentMonth().key;
+      if (key > cur) return { key, from: key + '-01', to: localDateStr(new Date(y, m + 1, 0)), kind: 'month', label: `شهر ${monthName(key)}` };
+      const r = monthRange(key), short = iso => `${+iso.slice(8)}/${+iso.slice(5, 7)}`;
+      return { key, ...r, kind: 'month', label: key === cur ? 'هذا الشهر' : key === monthKeyAdd(cur, -1) ? 'الشهر الماضي'
+        : `شهر ${monthName(key)}${key.slice(0, 4) !== cur.slice(0, 4) ? ' ' + key.slice(0, 4) : ''}${r.from.endsWith('-01') ? '' : ` (من ${short(r.from)} إلى ${short(r.to)})`}` };
     }
-    const aiThisMonth = () => { const n = new Date(); return aiMonthPeriod(n.getFullYear(), n.getMonth()); };
-    const aiPrevMonth = p => { const d = aiDate(p.from); return aiMonthPeriod(d.getFullYear(), d.getMonth() - 1); };
+    const aiKeyPeriod = key => aiMonthPeriod(+key.slice(0, 4), +key.slice(5) - 1);
+    const aiThisMonth = () => aiKeyPeriod(currentMonth().key);
+    const aiPrevMonth = p => aiKeyPeriod(monthKeyAdd(p.key, -1));
     const aiOneDay = iso => ({ from: iso, to: iso, kind: 'day', label: aiDay(iso) });
 
     // يستخرج الفترات من السؤال ويعيد النص بدونها
@@ -5970,7 +6103,7 @@
       const LAST = '(?:الماضي|الماضيه|السابق|السابقه|الفات|الفاتت|الفايت|الفايته|القبل|اللي فات|الي فات|اللي قبله|الي قبله|الي قبل|ماضي|سابق)';
       const sun = k => { const d = new Date(now); d.setDate(d.getDate() - d.getDay() + k); return localDateStr(d); };
       take(new RegExp(P + '(?:اسبوع) ' + LAST + E, 'g'), () => ({ from: sun(-7), to: sun(-1), kind: 'range', label: 'الأسبوع الماضي' }));
-      take(new RegExp(P + '(?:شهر) ' + LAST + E, 'g'), () => aiMonthPeriod(Y, M - 1));
+      take(new RegExp(P + '(?:شهر) ' + LAST + E, 'g'), () => aiPrevMonth(aiThisMonth()));
       take(new RegExp(P + '(?:سنه|عام) ' + LAST + E, 'g'), () => ({ from: `${Y - 1}-01-01`, to: `${Y - 1}-12-31`, kind: 'range', label: 'السنة الماضية' }));
 
       const names = [['كانون (?:الثاني|ثاني|2)', 0], ['يناير', 0], ['شباط|فبراير', 1], ['اذار|مارس', 2], ['نيسان|ابريل', 3], ['ايار|مايو', 4], ['حزيران|يونيو', 5], ['تموز|يوليو', 6], ['شهر اب|اغسطس', 7], ['ايلول|سبتمبر', 8], ['تشرين (?:الاول|اول|1)', 9], ['اكتوبر', 9], ['تشرين (?:الثاني|ثاني|2)', 10], ['نوفمبر', 10], ['كانون (?:الاول|اول|1)', 11], ['ديسمبر', 11]];
@@ -5989,14 +6122,14 @@
 
       take(new RegExp('(^|\\s)[وبل]?(?:هذا اليوم|هاليوم|اليوم)' + E, 'g'), () => aiOneDay(T));
       take(new RegExp('(^|\\s)[وبل]?(?:هذا الاسبوع|هالاسبوع|بالاسبوع هذا|الاسبوع الحالي)' + E, 'g'), () => ({ from: sun(0), to: T, kind: 'range', label: 'هذا الأسبوع' }));
-      take(new RegExp('(^|\\s)[وبل]?(?:هذا الشهر|هالشهر|بهالشهر|الشهر الحالي|الشهر هذا)' + E, 'g'), () => aiMonthPeriod(Y, M));
+      take(new RegExp('(^|\\s)[وبل]?(?:هذا الشهر|هالشهر|بهالشهر|الشهر الحالي|الشهر هذا)' + E, 'g'), () => aiThisMonth());
       take(new RegExp('(^|\\s)[وبل]?(?:هذه السنه|هاي السنه|هالسنه|السنه الحاليه)' + E, 'g'), () => ({ from: `${Y}-01-01`, to: T, kind: 'range', label: 'هذه السنة' }));
       if (!out.length) {
         const bare = (w, fn) => take(new RegExp('(^|\\s)' + AI_PRE + '(?:' + w + ')' + E, 'g'), fn);
         if (!/(اي|باي|كل|اكثر|اعلي|اقل|نهايه|اخر|لنهايه) (?:ايام |يوم )?(?:ال|ب|بال)?(اسبوع|سنه|شهر)/.test(q)) {
           bare('اسبوع|اسبوعيا', () => out.length ? null : { from: sun(0), to: T, kind: 'range', label: 'هذا الأسبوع' });
           bare('سنه|سنويا', () => out.length ? null : { from: `${Y}-01-01`, to: T, kind: 'range', label: 'هذه السنة' });
-          take(new RegExp('(^|\\s)(?:من )?(?:بدايه|اول) الشهر' + E, 'g'), () => aiMonthPeriod(Y, M));
+          take(new RegExp('(^|\\s)(?:من )?(?:بدايه|اول) الشهر' + E, 'g'), () => aiThisMonth());
         }
       }
       take(new RegExp('(^|\\s)(?:كل الوقت|من البدايه|من اول ما بديت|بشكل عام|كل المده|كل الفتره)' + E, 'g'), () => ({ from: '0000', to: '9999', kind: 'all', label: 'كل الوقت' }));
@@ -6098,11 +6231,11 @@
 
     // أرقام الشهر الحالي وتوقّع نهايته (الديون لا تدخل بالمعدل اليومي)
     function aiPace() {
-      const n = new Date(), p = aiThisMonth(), list = aiIn(aiExps(), p);
-      const total = aiSum(list), debt = aiSum(list.filter(aiIsDebt)), day = n.getDate();
-      const left = new Date(n.getFullYear(), n.getMonth() + 1, 0).getDate() - day + 1;
+      const p = aiThisMonth(), list = aiIn(aiExps(), p);
+      const total = aiSum(list), debt = aiSum(list.filter(aiIsDebt)), day = daysBetween(p.from, todayStr()) + 1;
+      const left = daysBetween(todayStr(), p.to) + 1;
       const avg = (total - debt) / day;
-      return { p, list, total, debt, normal: total - debt, avg, left, budget: Math.max(0, (Number(state.monthlyBudget) || 0) - aiSkipped(p)), end: total + avg * (left - 1), income: aiSum(aiIn(getProfileIncomes(), p)) };
+      return { p, day, list, total, debt, normal: total - debt, avg, left, budget: Math.max(0, (Number(state.monthlyBudget) || 0) - aiSkipped(p)), end: total + avg * (left - 1), income: aiSum(aiIn(getProfileIncomes(), p)) };
     }
 
     const AI_ANSWERS = {
@@ -6355,7 +6488,7 @@
       },
 
       judge() {
-        const x = aiPace(), pm = aiPrevMonth(x.p), n = new Date().getDate(), prev = aiIn(aiExps(), pm).filter(e => !aiIsDebt(e) && +e.date.slice(8) <= n), ps = aiSum(prev);
+        const x = aiPace(), pm = aiPrevMonth(x.p), prev = aiIn(aiExps(), pm).filter(e => !aiIsDebt(e) && e.date <= addDays(pm.from, x.day - 1)), ps = aiSum(prev);
         let t = `صرفك العادي هذا الشهر ${aiM(x.normal)} (بدون الديون والسلف).`;
         if (ps) t += `\nبنفس الأيام من الشهر الماضي كان ${aiM(ps)}، يعني ${x.normal > ps ? `زاد ${aiPct(x.normal - ps, ps)}%` : x.normal < ps ? `نقص ${aiPct(ps - x.normal, ps)}%` : 'نفس الشي'}.`;
         if (x.budget) t += `\nوصرفت ${aiPct(x.total, x.budget)}% من ميزانيتك، ${x.total > x.budget ? 'يعني تجاوزتها ⚠️' : x.end > x.budget ? 'وعلى هذا المعدل تتجاوزها قبل نهاية الشهر ⚠️' : 'وعلى هذا المعدل تبقى ضمنها ✅'}.`;
@@ -6407,7 +6540,7 @@
 
       salary() {
         const last = getProfileIncomes().filter(i => aiNorm(i.title).includes('راتب')).sort((a, b) => b.date.localeCompare(a.date))[0];
-        return `باقي ${aiDaysTxt(getDaysUntilSalary())} على موعد الراتب (يوم ${state.salaryDay} بالشهر).${last ? `\nآخر راتب مسجل: ${aiM(last.amount)}، ${aiDay(last.date)}.` : ''}`;
+        return `${currentMonth().awaiting ? 'حان الموعد المتوقع للراتب، وبعدك ما أكدت وصوله.' : `باقي ${aiDaysTxt(getDaysUntilSalary())} على الموعد المتوقع للراتب (يوم ${state.salaryDay} بالشهر).`}${last ? `\nآخر راتب مسجل: ${aiM(last.amount)}، ${aiDay(last.date)}.` : ''}`;
       },
 
       recurring() {
