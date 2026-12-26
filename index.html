@@ -3054,7 +3054,7 @@
           <div class="text-xs font-extrabold text-sub mb-2 px-1">عن التطبيق</div>
           <div class="card-soft p-4">
             <div class="font-extrabold text-base text-main">مصاريفي</div>
-            <div class="text-xs font-bold text-muted mt-0.5">الإصدار 4.0.19</div>
+            <div class="text-xs font-bold text-muted mt-0.5">الإصدار 4.0.21</div>
             <p class="text-xs font-bold text-sub leading-relaxed mt-2">
               مصاريفي — تتبّع مصاريف العائلة بالصوت والكتابة باللهجة العراقية مع إدارة الحسابات والسلف والأقساط والسمات المخصصة.
             </p>
@@ -5761,26 +5761,86 @@
       transport: 'مواصلات نقل تكسي تاكسي كروه كروات بانزين كريم باص',
       cigarettes: 'جكاير جكاره جكارة سكاير سجاير سيجاره دخان تدخين',
       food: 'طعام اكل اكلات غدا غداء عشا عشاء ريوك فطور مطعم مطاعم',
-      coffee: 'قهوه كوفي شاي كافيه', shopping: 'تسوق ملابس مول',
+      coffee: 'قهوه كوفي شاي', shopping: 'تسوق ملابس مول',
       health: 'صحه دوا دواء ادويه طبيب دكتور صيدليه علاج',
       bills: 'فواتير فاتوره كهرباء مولده', subs: 'اشتراكات اشتراك انترنت',
       entertainment: 'ترفيه العاب', education: 'تعليم دراسه كتب', rent: 'ايجار',
       'cat-installment': 'اقساط قسط', 'cat-debt': 'ديون دين', 'cat-advance': 'سلف سلفه'
     };
-    const AI_STOP = new Set(('شكد كم جم شنو شنهي ماذا ما ماهو ماهي هو هي وين اين كيف شلون ليش متي شوكت منو من مين الي على علي عل عن في فى ب ل و او ام مع هل اذا لو كل كلش بس هذا هذه هاي هذي ذاك هالشهر هاليوم هالاسبوع ' +
+    const AI_STOP = new Set(aiNorm('شكد كم جم شنو شنهي ماذا ما ماهو ماهي هو هي وين اين كيف شلون ليش متي شوكت منو من مين الي على علي عل عن في فى ب ل و او ام مع هل اذا لو كل كلش بس هذا هذه هاي هذي ذاك هالشهر هاليوم هالاسبوع ' +
       'صرفت صرف اصرف صرفي صرفته صرفتها مصروف مصروفي مصاريف مصاريفي المصاريف صارف دفعت دفع ادفع سددت تسديد مبلغ مبالغ فلوس فلوسي مجموع اجمالي الكلي كلي انا اني لي الي عندي عليه عليها به بيه بيها راح راحت تروح ' +
-      'اريد اعرف اعرض وريني كلي قلي احسب حساب تفاصيل قائمه عمليات عمليه مره مرات اخر اول اكثر اقل اعلي اكبر اغلي اصغر فئه فئات نسبه بالميه معدل متوسط يوميا باليوم يوم ايام شهر شهريا اسبوع سنه ' +
-      'الشهر اليوم الاسبوع السنه الماضي السابق ماضي سابق الفات القادم الحالي امس البارحه قبل خلال بين لحد الان الى حتى اشتريت شريت يعني ممكن رجاء لطفا شي شيء تم كان جان صار غير فقط تاريخ بتاريخ').split(' '));
+      'اريد اعرف اعرض وريني كلي قلي احسب حساب تفاصيل قايمه عمليات عمليه مره مرات اخر اول اكثر اقل اعلي اكبر اغلي اصغر صنف صنف نسبه بالميه معدل متوسط يوميا باليوم يوم ايام شهر شهريا اسبوع سنه ' +
+      'الشهر اليوم الاسبوع السنه الماضي السابق ماضي سابق الفات القادم الحالي امس البارحه قبل خلال بين لحد الان الى حتى اشتريت شريت يعني ممكن رجاء لطفا شي شيء تم كان جان صار غير فقط تاريخ بتاريخ زايد زايده عالي عاليه هوايه كثير كلش قليل طبيعي زين زينه مناسب معقول بدايه نهايه يبقي بقي باقي الف الاف مليون كاش نقد بطاقه بالبطاقه راتب الراتب دخل دخلي بالمجموع المجموع تقريبا كانت كان لو حتي لازم انفقت انفق صرفنا خلصت طلع طلعت كلفني كلفتني كلف مني نهائيا وحده وحدها فوق تحت اكو كو شهري يومي اسبوعي بالاسبوع بالشهر بالسنه قيمه كميه مقدار رقم خلال ضمن فتره بفتره عني كاشات واحد وحدة نقدي نقدا قارن قارنلي مقارنه الفرق فرق ميزانيه ميزانيتي حد الحد معاملات معاملاتي مشتريات مشترياتي خسرت بيش عطيت انطيت اعطيت اي معظم اغلب دا هل لا لم لن قد لقد ان انه التي الذي الي اللي الذين فيه فيها بها بهذا منها منه عندما كنت اكون قمت كم بي بيه اكو سوه سويت سجلت وضع حتي هناك تلك ذلك ثم ايضا هم همين بعد هسه حالي كامل كلها كله جميع اجمالا بلغت انطيني اعطني اظهر اوجد جيب هات زاد نقص عمليات شرا الشرا الصرف سعر بسعر اساس مجال ماليا المالي الماليه شهريا دفعته دفعتها عدد نهار ليله دينار دنانير د.ع كافي كافيه يكفي').split(' '));
 
     function aiNorm(s) {
       return String(s || '').toLowerCase()
         .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d))
         .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
-        .replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي')
-        .replace(/گ/g, 'ك').replace(/چ/g, 'ج').replace(/پ/g, 'ب')
+        .replace(/فئات|فئ[ةه]/g, 'صنف').replace(/[أإآٱ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/ؤ/g, 'و').replace(/ئ/g, 'ي')
+        .replace(/ء/g, '').replace(/گ/g, 'ك').replace(/چ/g, 'ج').replace(/پ/g, 'ب')
         .replace(/(\d)[,،٬](?=\d{3})/g, '$1')
         .replace(/[^\u0600-\u06FFa-z0-9\/\-.\s]|[؟،؛]/g, ' ')
         .replace(/(^|\s)[.\-\/]+|[.\-\/]+(?=\s|$)/g, '$1').replace(/\s+/g, ' ').trim();
+    }
+    // توحيد الفصحى واللهجة العراقية: كل صيغة تتحول إلى كلمة واحدة يفهمها المحرك
+    const AI_CANON = [
+      ['(?:اريد ان اعرف|ابي اعرف|ودي اعرف|حاب اعرف|محتاج اعرف|هل يمكنك ان تخبرني|هل تستطيع ان تخبرني|تكدر تكلي|تكلي|تكليلي|تقلي|تقول لي|تخبرني|اكلك|كلي هسه|ساعدني اعرف)', ' '],
+      ['ساعدني(?= (?:ادخر|اوفر|اقلل|اسدد))', 'شلون'], ['(?:اوفر|ادخر) من (?:ال)?راتب(?:ي)?', 'اريد ادخر'], ['(?:حال|حاله|وضع) (?:اموالي|فلوسي|مصاريفي)', 'وضعي'],
+      ['(?:راحت|راح|طلعت|ذهبت) (?:فلوس|مال|اموال)(?= (?:علي|لل|ل|ع))', 'صرفت'],
+      ['(?:عاده|تقريبا|بالعاده|عموما|بالضبط|بالتحديد|تحديدا|حاليا|فعلا|اصلا)', ' '], ['دافع', 'دفعت'],
+      ['(?:باي مكان|اكثر مكان|اكثر محل)', 'اكثر شي'], ['(?:اكثر )?(?:شي |الي )?(?:ياخذ|ماكل|ياكل|يستهلك|يستنزف|يبلع|يخلص)(?: \\S+)? (?:راتبي|فلوسي|الراتب|اموالي|مالي)', 'اكثر شي'],
+      ['(?:التي |الي |اللي )?(?:لم|ما) (?:اسددها|اسددهم|سددتها|ادفعها|دفعتها)', 'باقي'], ['(?:لانها|انها|اكمال|اكمل|لاكمال)(?= (?:ال)?(?:دين|ديون|ديوني|سلفه|سلف|اقساط|اقساطي))', 'اسدد'], ['خطه (?:تسديد|سداد|للتسديد)', 'شلون اسدد ديوني'],
+      ['(?:ابني|اكون|اسوي) (?:مدخرات|مدخره|ادخار)', 'اريد ادخر'], ['(?:احط|اخلي|اترك|اعزل) (?:فلوس )?(?:علي|ع) صفحه', 'لازم ادخر'],
+      ['(?:اداره|تنظيم|انظم|ادير)(?= (?:مصاريفي|صرفي|فلوسي|اموالي|مصروفي))', 'اقلل'], ['(?:يمكنني |اكدر |اقدر )?(?:الاستغنا عنها|استغني عنها|استغني عنه)', 'اقلل'],
+      ['(?:زاد|زادت|ارتفعت|ارتفع) (?:لو|ام|او) (?:قل|قلت|نقص|نقصت|انخفضت|انخفض|نزل|نزلت)', 'قارن'], ['(?:اخبار|احوال) (?:فلوسي|مصاريفي|اموالي)', 'وضعي'], ['اخر ما (?:سجلته|سجلت|ضفت|اضفته)', 'اخر معاملات'],
+      ['(?:الاشيا|الامور|الحاجات|المصاريف) الثابته(?: \\S+)*', 'المتكرره'], ['(?:اسالك|اسئلك)', 'مساعده'],
+      ['(?:شنو )?(?:اليوم|يوم) (?:الي|اللي|الذي)(?= (?:صرفت|انفقت|اصرف|صارف))', 'اي يوم'],
+      ['(?:اهدرت|بذرت|انصرف|انصرفت|استهلكت|سحبت|ضاع مني|ضاعت مني|جبت|شاري)', 'صرفت'], ['(?:استهلاك|استهلاكا|انفاقا|كلفه|تكلفه|صرفا)', 'صرف'],
+      ['(?:اقوي|اضخم|اكبر|اعلي) (?:صرفه|مصروف|فاتوره|شروه|عمليه)', 'اكبر مبلغ'], ['(?:باي|في اي|اي) حساب(?: عندي)?(?: اكثر)?', 'رصيد حساباتي'], ['(?:ما |كل ما )?(?:املكه|امتلكه|عندي كلها)', 'عندي'],
+      ['(?:يحقلي|يحق لي|مسموحلي|مسموح لي|يصيرلي)', 'اكدر'], ['(?:اكسر|راح اعبر|راح اتجاوز|ساتجاوز|رح اتجاوز)', 'توقع'], ['(?:اضم|اضب|احوش|اوفرلي|اخلي علي صفحه|اوفر فلوس|اكنز)', 'ادخر'],
+      ['(?:ضميت|ضبيت|حوشت|جمعت فلوس)', 'ادخرت'], ['(?:فاض|زاد|باقي)(?: عندي| لي)? من(?= (?:ال)?راتب)', 'باقي من'], ['(?:اوقف|امنع|اقطع|اترك)(?= (?:التبذير|الاسراف|الهدر))(?: \\S+)', 'اقلل'],
+      ['(?:شسوي|شنو اسوي|ماذا افعل)?\\s?(?:حتي|لكي|كي) (?:ما|لا) اصرف(?: هواي| كثيرا| هوايه)?', 'شلون اقلل'], ['(?:احسن|افضل|اسو|ازيد) (?:لو|ام) (?:اسو|احسن|افضل)', 'قارن'],
+      ['(?:مدخولاتي|مدخولات|وارداتي|الواردات)', 'دخلي'], ['(?:نقلت|انتقل|ناقل|تحويله)', 'حولت'], ['(?:تتكرر|يتكرر|تنعاد)', 'متكرره'], ['(?:اكثر|ازيد) من (?:اللازم|الطبيعي|المفروض|الحد)', 'زايد'],
+      ['(?:شنو )?(?:سجلت|ضفت|كتبت|اضفت) (?:اليوم )?اخر شي|اخر شي (?:سجلته|ضفته|كتبته|اضفته|سجلت|ضفت)', 'اخر معاملات'],
+      ['(?:لو سمحت|من فضلك|رجا|رجاا|بلا زحمه|بدون زحمه|عفيه|عيوني|حبيبي|الله يخليك|بالله عليك|بالله|اذا ممكن|ممكن|هسه|هسا|الان|لطفا|يعني|طيب|زين كلي|لو تسمح)', ' '],
+      ['(?:اريد اعرف|اود ان اعرف|اود معرفه|اريد معرفه|احب اعرف|اخبرني|خبرني|كلي|كولي|قل لي|كلي شنو|احسبلي|احسب لي|احسب|ذكرني|هل تعلم|تعرف|راويني|اريد اشوف|خليني اشوف|بين لي)(?= \\S)', ' '],
+      ['(?:اشكد|اشقد|شقد|شكدد|قديش|بكم|اشكم|كم هو|كم هي|كم كان|كم كانت|كم بلغ|كم بلغت|كم يبلغ|كم تبلغ)', 'شكد'],
+      ['(?:جم|كم من)', 'كم'], ['(?:متي|ايمتي|امتي|اشوكت|شوكت|وكت شنو|يمتي)', 'شوكت'],
+      ['(?:شنهو|شنهي|ايش|اش|شو|شنو هي|شنو هو|ما هي|ما هو|ماهي|ماهو|ما الذي|ماذا)', 'شنو'], ['(?:اين|وينها|وينهن)', 'وين'],
+      ['(?:كيفيه|كيف|اشلون|شلون|بشنو الطريقه)', 'شلون'], ['(?:لماذا|علمود شنو|ليش)', 'ليش'], ['هواي', 'هوايه'], ['(?:كثيرا|بكثره|كلش هوايه)', 'كثير'], ['(?:مرتفع|مرتفعه|غالي)(?=$| لا| ام)', 'عالي'],
+      ['(?:فيم|فيما|علي ماذا|علي شنو|بيش)(?= (?:انفق|صرف|اصرف|اكثر|راح))', 'شنو'],
+      ['(\\S*(?:شهر|اسبوع|سنه|عام)) (?:المنصرم|المنصرمه|الفايت|الفايته|الفات|الفاتت|(?:الي|اللي|الذي|التي) (?:فات|فاتت|راح|راحت|طاف|قبل|مضي|مضت|عبر|قبله))', '$2 الماضي'],
+      ['(?:الشهر|شهرنا) (?:الجاري|هذا)', 'هذا الشهر'], ['(?:الاسبوع) (?:الجاري|هذا)', 'هذا الاسبوع'], ['(?:السنه|العام) (?:الجاريه|الجاري|الحالي|هذه|هذا)', 'هذه السنه'], ['(?:هذا العام|هالعام)', 'هذه السنه'],
+      ['(?:يوم امس|البارح|مبارحه|ليله امس|البارحه)', 'امس'], ['(?:هالليله|الليله|هذا النهار|نهارنا|يومنا هذا)', 'اليوم'], ['منذ(?= (?:يومين|\\S+ (?:يوم|ايام)))', 'قبل'], ['(?:في )?غضون', 'خلال'], ['خلال(?= اخر )', ' '],
+      ['(?:نفقاتي|نفقات|النفقات|انفاقي|الانفاق|مصروفاتي|المصروفات|مصروفات|صرفياتي|صرفيات|الصرفيات|مدفوعاتي|المدفوعات)', 'مصاريفي'],
+      ['(?:انفقته|انفقتها|صرفتها|صارفه|صارفها)', 'صرفته'], ['(?:انفق|دا اصرف|داصرف|اني اصرف|صاير اصرف|اكوم اصرف)', 'اصرف'], ['(?:قمت بصرف|قمت بانفاق|قمت بدفع|طيرت|خلصت فلوس|ضيعت|صارف|نفقت|تم صرف|تم انفاق|طلع من عندي|طلع من جيبي)', 'صرفت'],
+      ['(?:كلفتني|كلفني|خسرني|خسرتني|اخذت مني|اخذ مني)', 'صرفت علي'], ['(?:صرفت|دفعت|انفقت) (?:مقابل|لاجل|بسبب|من اجل)', 'صرفت علي'],
+      ['(?:معاشي|المعاش|معاش|مرتبي|المرتب)', 'الراتب'], ['(?:دخلتلي|دخللي|اجتني|جتني|وصلتني|وصلني|جاني|اجاني|حصلت علي|كسبت|ربحت)(?: فلوس| مال| اموال)?', 'دخلي'],
+      ['(?:ظل|ضل|ظلت|ضلت|بقي|بقت|بقه|بقالي|تبقي|تبقت|يتبقي|المتبقي|المتبقيه|متبقي|متبقيه|ظال|ضال|الباقيه|الباقي)', 'باقي'],
+      ['(?:المال|بالمال|نقودي|النقود|نقود|دراهم)', 'فلوس'], ['(?:معظم|اغلب|اكثر) (?:مالي|فلوسي|اموالي|فلوس|راتبي)', 'اكثر شي'], ['(?:مالي)', 'فلوسي'],
+      ['(?:لدي|بجيبي|في جيبي|بمحفظتي وبطاقاتي|معي|عدي|يمي|بحوزتي|امتلك|املك)', 'عندي'], ['(?:المتوفر|المتوفره|متوفر|الموجود|الموجوده)', ' '],
+      ['(?:استطيع|يمكنني|اتمكن|بامكاني|بمقدوري|عندي مجال|بيه مجال|يسمح وضعي|اقدر|اكدر)(?: ان| من)?', 'اكدر'], ['يصير(?= (?:اشتري|اصرف|ادفع|اخذ))', 'اكدر'], ['اكدر (?:علي )?شرا', 'اكدر اشتري'],
+      ['(?:عمليه|عمليات) (?:شرا|الشرا|صرف|الصرف)', 'عمليات صرف'],
+      ['(?:لمن|لمين|الي من) (?:انا |اني )?(?:مدين|مديون)', 'علي ديون'], ['(?:يريد|يريدون) مني(?: فلوس)?', 'يطلبني'], ['(?:الي )?بذمتي', 'علي ديون'], ['ادين(?= ل)', 'علي دين'],
+      ['(?:يدين|يدينون|مدين|مديون) لي(?: فلوس)?', 'اطلبه'], ['(?:اريد|اطلب) (?:منه|منهم) فلوس', 'اطلبهم'],
+      ['(?:وفيت|رجعت من|سددت من|دفعت من)(?= (?:ال)?(?:دين|ديون|ديوني|سلفه|سلف|قسط|اقساط))', 'سددت'],
+      ['(?:اوفي|اتخلص من|انتهي من سداد|انتهي من تسديد|انتهي من|انهي|سداد|تسديد كل|اخلص من|اخلص)(?= (?:ال|كل |جميع )?(?:دين|ديون|ديوني|سلفه|سلف|سلفي|قسط|اقساط|اقساطي|التزاماتي))', 'اسدد'],
+      ['(?:تخلص|تنتهي|يخلص|ينتهي)(?= (?:ال)?(?:دين|ديون|ديوني|سلفه|سلف|قسط|اقساط|اقساطي))', 'اسدد'],
+      ['(?:زاد|باقي) (?:عندي|لي) من(?= (?:ال)?راتب)', 'باقي من'], ['(?:زاد|زادت|ارتفع|ارتفعت|نقص|نقصت|قل|قلت|انخفض|تغير|اختلف) (?:صرفي|مصروفي|مصاريفي)', 'قارن صرفي'], ['(?:اكثر|اقل|ازيد) (?:لو|ام|او) (?:اقل|اكثر|انقص)', 'قارن'],
+      ['.*(?:دا|جاي|هل) اصرف (?:هوايه|كثير|زايد).*', 'هل صرفي زايد'], ['(?:رتبلي|رتب|ترتيب|صنف|وزع|توزيع|قسم) (?:ال)?(?:صنف|صرف|مصاريف|مصاريفي|صرفي).*', 'اكثر صنف'], ['(?:اعلي|اكبر|اغلي) (?:خمسه|خمس|ثلاثه|ثلاث|عشره|عشر|\\d+) ?(?:مصاريف|مصاريفي|عمليات|مبالغ|مشتريات)?', 'اكبر مصاريفي'], ['.*(?:مبذر|مسرف|مبذره|اسراف|ابذر|اسرف).*', 'هل صرفي زايد'], ['(?:شلوني ماليا|حالي المالي|حالتي الماليه|اموري الماليه|اموري|احوالي الماليه)', 'وضعي'],
+      ['(?:مصاريفي|المصاريف|التزاماتي|مصاريف) (?:ال)?(?:ثابته|شهريه|دوريه)', 'المتكرره'], ['(?:اشتراكاتي|الاشتراكات) الشهريه', 'المتكرره'],
+      ['(?:ذهبت|تذهب|ذهب|دتروح|ديروح|اختفت|طارت|تطير|مشت|رايحه|يذهب|تروح)', 'راحت'], ['وين(?: \\S+)?(?= (?:راحت|راح))', 'وين'], ['(?:وين|شنو) راحت (?:فلوسي|اموالي|فلوس)', 'وين راح'],
+      ['(?:يا|باي|في اي|ياهو)(?= (?:يوم|ايام))', 'اي'],
+      ['(?:اصرف|صرفي|مصاريفي) (?:باليوم|في اليوم|بيوم|في اليوم الواحد|باليوم الواحد)', 'معدل اصرف'], ['(?:معدل|متوسط) (?:مصاريفي|صرفي) اليومي', 'معدل اصرف'],
+      ['(?:اجني|اكسب|يدخلي|يدخللي)', 'دخلي'], ['(?:ممنون|ممنونك|اشكرك|مشكورين|يسلمو|حبيبي شكرا|احسنت|يعطيك العافيه|الف شكر)', 'شكرا'], ['(?:ايراداتي|الايرادات|ايرادات|مدخولي|المدخول|عوايدي|مكاسبي|ارباحي)', 'دخلي'], ['(?:سجلته|سجلتها|ضفته|ضفتها|اضفته|اضفتها|كتبته)', 'صرفته'], ['اخر شي صرفته', 'اخر شي'], ['(?:الاشيا |شي |مبالغ |المبالغ )?(?:الي |التي )?(?:ادفعها|ادفعه|ادفع) (?:كل شهر|شهريا)', 'المتكرره'], ['(?:لتسديد|لسداد|اسد|لسد|تسديد جميع|ارجع)(?= (?:كل )?(?:ال)?(?:دين|ديون|ديوني|سلف|سلفه|اقساط|اقساطي))', 'اسدد'], ['(?:الوقت|من الوقت|مده|المده|وقت)(?= اسدد)', ' '], ['(?:سيصل|يوصل|يصل|يجيني|ينزللي|راح ينزل|استلم)(?= (?:ال)?(?:راتب|راتبي))', 'شوكت'], ['(?:احتاج|يلزمني|محتاج)', 'لازم'], ['(?:انزل|انزل من|قلص|اقلص|اوقف|اسيطر علي|اضبط|اتحكم)(?= (?:من )?(?:مصاريفي|صرفي|مصروفي|المصاريف|الصرف))', 'اقلل'], ['(?:اخفض|اخفف|اختصر|انقص|احد من)', 'اقلل'], ['(?:تخطيت|عبرت|تعديت|طفرت|متعدي|متخطي|تجاوز)(?= |$)', 'تجاوزت'],
+      ['(?:ساصرف|سوف اصرف|راح اصرف|حاصرف|سيكون صرفي)', 'توقع صرفي'], ['(?:ستكفيني|ستكفي|راح تكفي|راح تكفيني|حتكفي|تكفيلي|تسد)', 'تكفي'],
+      ['(?:حلقت|زينت)', 'حلاقه'], ['(?:تدخينك|سجاير|سيجاره|سيجارتي|زكاير)', 'جكاير'], ['(?:ركبت|اجره الطريق|اجرة الطريق|الاجره|مشاويري|مشاوير)', 'صرفت تكسي'], ['(?:تغديت|تعشيت|اكلت|طلبيات)', 'صرفت اكل']
+    ].map(([r, t]) => [new RegExp('(^|\\s)(و?)' + r + '(?=\\s|$)', 'g'), t]);
+    function aiCanon(q) {
+      AI_CANON.forEach(([re, t]) => {
+        q = q.replace(re, (m, sp, w, g) => sp + w + (t.includes('$2') ? t.replace('$2', g) : t)).replace(/\s+/g, ' ').trim();
+      });
+      return q;
     }
     const AI_PRE = '(?:وال|بال|عال|فال|كال|هال|ولل|لل|ال|و|ب|ل|ع|ف)?';
     const aiHas = (q, words) => new RegExp('(?:^|\\s)' + AI_PRE + '(?:' + words + ')(?=\\s|$)').test(q);
@@ -5876,6 +5936,14 @@
       take(new RegExp('(^|\\s)[وبل]?(?:هذا الاسبوع|هالاسبوع|بالاسبوع هذا|الاسبوع الحالي)' + E, 'g'), () => ({ from: sun(0), to: T, kind: 'range', label: 'هذا الأسبوع' }));
       take(new RegExp('(^|\\s)[وبل]?(?:هذا الشهر|هالشهر|بهالشهر|الشهر الحالي|الشهر هذا)' + E, 'g'), () => aiMonthPeriod(Y, M));
       take(new RegExp('(^|\\s)[وبل]?(?:هذه السنه|هاي السنه|هالسنه|السنه الحاليه)' + E, 'g'), () => ({ from: `${Y}-01-01`, to: T, kind: 'range', label: 'هذه السنة' }));
+      if (!out.length) {
+        const bare = (w, fn) => take(new RegExp('(^|\\s)' + AI_PRE + '(?:' + w + ')' + E, 'g'), fn);
+        if (!/(اي|باي|كل|اكثر|اعلي|اقل|نهايه|اخر|لنهايه) (?:ايام |يوم )?(?:ال|ب|بال)?(اسبوع|سنه|شهر)/.test(q)) {
+          bare('اسبوع|اسبوعيا', () => out.length ? null : { from: sun(0), to: T, kind: 'range', label: 'هذا الأسبوع' });
+          bare('سنه|سنويا', () => out.length ? null : { from: `${Y}-01-01`, to: T, kind: 'range', label: 'هذه السنة' });
+          take(new RegExp('(^|\\s)(?:من )?(?:بدايه|اول) الشهر' + E, 'g'), () => aiMonthPeriod(Y, M));
+        }
+      }
       take(new RegExp('(^|\\s)(?:كل الوقت|من البدايه|من اول ما بديت|بشكل عام|كل المده|كل الفتره)' + E, 'g'), () => ({ from: '0000', to: '9999', kind: 'all', label: 'كل الوقت' }));
       return { list: out, rest: q.replace(/\s+/g, ' ').trim() };
     }
@@ -5889,34 +5957,55 @@
       return 0;
     }
 
-    // الموضوع: فئة، أو كلمة مكتوبة في تفاصيل المصروف
+    // فرق حرف واحد (خطأ إملائي) للكلمات الطويلة
+    function aiNear(a, b) {
+      a = aiBare(a); b = aiBare(b);
+      if (Math.min(a.length, b.length) < 5 || Math.abs(a.length - b.length) > 1) return false;
+      let i = 0; while (i < a.length && a[i] === b[i]) i++;
+      let x = a.length - 1, y = b.length - 1; while (x >= i && y >= i && a[x] === b[y]) { x--; y--; }
+      return Math.max(x - i, y - i) <= 0 || (x - i === 1 && y - i === 1 && a[i] === b[y] && a[x] === b[i]);
+    }
+
+    // الموضوع: فئة أو أكثر، أو كلمة مكتوبة في تفاصيل المصروف
     function aiTopic(rest) {
       const words = rest.split(' ').filter(w => w && !/^\d/.test(w) && !AI_STOP.has(w) && !AI_STOP.has(aiBare(w)));
       if (!words.length) return null;
-      let best = null, score = 0;
-      state.categories.forEach(c => {
+      const scan = same => state.categories.map((c, i) => {
         const nameW = aiWords(c.name).filter(w => w.length > 2);
         const syn = (AI_SYNONYMS[c.id] || '').split(' ').filter(Boolean).map(aiNorm);
-        const hit = words.filter(w => nameW.some(n => aiSame(w, n))).length;
-        const s = hit ? hit * 2 + hit / nameW.length : words.some(w => syn.some(n => aiSame(w, n))) ? 1 : 0;
-        if (s > score) { score = s; best = { c, terms: [...(nameW.length === 1 ? nameW : []), ...syn] }; }
-      });
-      if (best) {
-        const inNote = e => !aiIsDebt(e) && aiWords(e.note).some(w => best.terms.some(t => aiSame(w, t)));
-        return { label: `${best.c.icon} ${best.c.name}`, cat: best.c, test: e => e.categoryId === best.c.id || inNote(e), inNote };
-      }
+        const byName = words.filter(w => nameW.some(n => same(w, n))), hits = byName.length ? byName : words.filter(w => syn.some(n => same(w, n)));
+        return { c, i, hits, terms: [...(nameW.length === 1 ? nameW : []), ...syn], syn, score: byName.length ? byName.length * 2 + byName.length / nameW.length : hits.length ? 1 : 0 };
+      }).filter(x => x.score).sort((x, y) => y.score - x.score || x.i - y.i);
       const exps = getProfileExpenses();
-      const found = words.filter(w => w.length > 2 && exps.some(e => aiWords(e.note).some(n => aiSame(w, n))));
-      if (found.length) return { label: `«${found.join(' ')}»`, test: e => found.every(w => aiWords(e.note).some(n => aiSame(w, n))) };
+      const inNotes = w => w.length > 2 && exps.some(e => !aiIsDebt(e) && aiWords(e.note).some(n => aiSame(w, n)));
+      let found = scan(aiSame);
+      if (!found.length && !words.some(inNotes)) found = scan((x, y) => aiSame(x, y) || aiNear(x, y));
+      if (found.length) {
+        const used = new Set(), picks = [];
+        found.forEach(x => { if (x.hits.some(w => !used.has(w))) { x.hits.forEach(w => used.add(w)); picks.push(x); } });
+        const parts = picks.map(x => {
+          const kin = x.syn.length ? state.categories.filter(k => k.id !== x.c.id && aiWords(k.name).some(n => x.syn.some(t => aiSame(n, t)))).map(k => k.id) : [];
+          const inNote = e => !aiIsDebt(e) && (kin.includes(e.categoryId) || aiWords(e.note).some(w => x.terms.some(t => aiSame(w, t))));
+          return { label: `${x.c.icon} ${x.c.name}`, cat: x.c, inNote, test: e => e.categoryId === x.c.id || inNote(e) };
+        });
+        if (parts.length === 1) return parts[0];
+        return { label: parts.map(t => t.label).join(' و'), parts, test: e => parts.some(t => t.test(e)) };
+      }
+      const noted = words.filter(inNotes);
+      if (noted.length) {
+        const all = e => noted.every(w => aiWords(e.note).some(n => aiSame(w, n))), some = e => noted.some(w => aiWords(e.note).some(n => aiSame(w, n)));
+        return { label: `«${noted.join(' ')}»`, test: exps.some(all) ? all : some };
+      }
       return { label: `«${words.join(' ')}»`, unknown: true, test: () => false };
     }
     function aiFind(rest, items, nameOf) {
       const words = rest.split(' ').filter(w => w.length > 2);
       let best = 0, out = [];
       items.forEach(x => {
-        const n = aiWords(nameOf(x)).filter(w => w.length > 2 && !['بطاقه', 'سلفه', 'محفظه', 'مع'].includes(w));
+        const n = aiWords(nameOf(x)).filter(w => w.length > 2 && !['بطاقه', 'سلفه', 'محفظه', 'مع', 'كاش', 'زين', 'عمليه'].includes(w));
         const s = n.filter(w => words.some(v => aiSame(v, w) || (w.length > 4 && v.length > 4 && v.replace(/ظ/g, 'ض') === w.replace(/ظ/g, 'ض')))).length;
-        if (s > best) { best = s; out = [x]; } else if (s && s === best) out.push(x);
+        const whole = aiNorm(nameOf(x)).replace(/^(محفظه|بطاقه) /, ''), sc = whole.length > 3 && (' ' + rest + ' ').includes(whole + ' ') ? 9 : s;
+        if (sc > best) { best = sc; out = [x]; } else if (sc && sc === best) out.push(x);
       });
       return out;
     }
@@ -5933,34 +6022,56 @@
       if (s.length > max) rows.push(`و${s.length - max} غيرها، تلكاها كلها بالسجل.`);
       return rows.join('\n');
     }
+    // «بدون ديون وسلف»: ما يُستثنى من الحساب في السؤال الحالي
+    let aiSkip = null;
+    const aiExps = () => getProfileExpenses().filter(e => !aiSkip || !aiSkip.test(e));
+    const aiSkipped = p => aiSkip ? aiSum(aiIn(getProfileExpenses(), p).filter(aiSkip.test)) : 0;
+    function aiExclude(rest) {
+      const m = rest.match(/(?:^|\s)و?(?:بدون|بلا|بلايا|من غير|من دون|ما ?عدا|عدا|باستثنا|استثني|ناقص|لو ما (?:عندي|كو|علي|اكو|بيها|كان عندي|كانت عندي)|بغض النظر عن)\s+(.+?)(?=\s(?:شكد|كم|جم|شنو|وين|راح|تكون|يكون|تصير|يصير|جان|كان|يبقي|باقي|صرفت|صرفي|اكثر|هل)(?:\s|$)|$)/);
+      if (!m) return { rest, skip: null };
+      const t = m[1], tests = [], names = [], add = (n, f) => { names.push(n); tests.push(f); };
+      if (aiHas(t, 'التزامات|التزاماتي')) add('الديون والسلف والأقساط', aiIsDebt);
+      else {
+        if (aiHas(t, 'دين|ديون|ديوني')) add('الديون', e => e.categoryId === 'cat-debt');
+        if (aiHas(t, 'سلف|سلفه|سلفي')) add('السلف', e => e.categoryId === 'cat-advance');
+        if (aiHas(t, 'قسط|اقساط|اقساطي')) add('الأقساط', e => ['cat-installment', 'cat-inst'].includes(e.categoryId));
+      }
+      if (!names.length) t.split(/\sو\s?(?=\S)/).forEach(part => { const k = aiTopic(part); if (k && !k.unknown) add(k.label, k.test); });
+      if (!names.length) return { rest, skip: null };
+      return { rest: rest.replace(m[0], ' ').replace(/\s+/g, ' ').trim(), skip: { label: names.join(' و'), test: e => tests.some(f => f(e)) } };
+    }
+
     // أرقام الشهر الحالي وتوقّع نهايته (الديون لا تدخل بالمعدل اليومي)
     function aiPace() {
-      const n = new Date(), p = aiThisMonth(), list = aiIn(getProfileExpenses(), p);
+      const n = new Date(), p = aiThisMonth(), list = aiIn(aiExps(), p);
       const total = aiSum(list), debt = aiSum(list.filter(aiIsDebt)), day = n.getDate();
       const left = new Date(n.getFullYear(), n.getMonth() + 1, 0).getDate() - day + 1;
       const avg = (total - debt) / day;
-      return { p, list, total, debt, normal: total - debt, avg, left, budget: Number(state.monthlyBudget) || 0, end: total + avg * (left - 1), income: aiSum(aiIn(getProfileIncomes(), p)) };
+      return { p, list, total, debt, normal: total - debt, avg, left, budget: Math.max(0, (Number(state.monthlyBudget) || 0) - aiSkipped(p)), end: total + avg * (left - 1), income: aiSum(aiIn(getProfileIncomes(), p)) };
     }
 
     const AI_ANSWERS = {
       hello: () => 'هلا بيك! 👋 اسألني عن صرفك، حساباتك، ميزانيتك، ديونك أو أهدافك.',
       thanks: () => 'بالخدمة دائماً 💚',
-      help: () => 'أكدر أجاوبك عن:\n• **الصرف:** «شكد صرفت على المواصلات الشهر الماضي؟»\n• **يوم محدد:** «شنو صرفت بتاريخ 18/12؟»\n• **المقارنة:** «قارن هذا الشهر بالشهر الماضي»\n• **التوقع:** «ميزانيتي تكفي لنهاية الشهر؟»\n• **الشراء:** «أكدر أشتري شي بـ 100 ألف؟»\n• **الديون:** «شكد باقي لأمي؟»\n• **الأهداف:** «إذا أدخر 100 ألف بالشهر شوكت أوصل للهدف؟»',
+      help: () => 'أكدر أجاوبك عن:\n• **الصرف:** «شكد صرفت على المواصلات الشهر الماضي؟»\n• **يوم محدد:** «شنو صرفت بتاريخ 18/12؟»\n• **المقارنة:** «قارن هذا الشهر بالشهر الماضي»\n• **التوقع:** «ميزانيتي تكفي لنهاية الشهر؟»\n• **الشراء:** «أكدر أشتري شي بـ 100 ألف؟»\n• **الديون:** «شكد باقي لأمي؟»\n• **الأهداف:** «إذا أدخر 100 ألف بالشهر شوكت أوصل للهدف؟»\n• **الاستثناء:** «شكد صرفت بدون ديون وسلف؟»\n• **أكثر من فئة:** «قارن المواصلات والجكاير»\n• **حسب المبلغ:** «شنو المصاريف فوق 10 آلاف؟»\n• **الخطط:** «شلون أسدد ديوني؟» و«أفضل طريقة للادخار»',
       record: () => 'أني أجاوب على الأسئلة بس، وما أسجل مصاريف. للتسجيل استعمل زر «إضافة» بصفحة المصاريف.',
 
       spend(c) {
         const p = c.period || aiThisMonth();
-        let all = getProfileExpenses(), who = '';
+        let all = aiExps(), who = '';
         if (c.account) { all = all.filter(e => e.accountId === c.account.id); who = ` من ${c.account.name}`; }
+        else if (c.cash || c.card) { const k = c.cash ? 'كاش' : 'بطاقة'; all = all.filter(e => (e.paymentMethod || 'كاش') === k); who = c.cash ? ' كاش' : ' بالبطاقة'; }
+        if (c.min || c.max) { all = all.filter(e => c.min ? e.amount > c.min : e.amount < c.max); who += ` بمبالغ ${c.min ? 'أكثر' : 'أقل'} من ${aiM(c.min || c.max)}`; }
         const base = aiIn(all, p);
         if (c.topic) {
-          if (c.topic.unknown) return `ما لكيت أي مصروف باسم ${c.topic.label}. جرّب اسم الفئة أو كلمة كتبتها بتفاصيل المصروف.`;
+          if (c.topic.unknown) return `ما لكيت أي مصروف باسم ${c.topic.label}. جرّب اسم الفئة أو كلمة كتبتها بتفاصيل المصروف.\n\nمجموع صرفك ${p.label}${who}: ${aiM(aiSum(base))}.`;
           const list = base.filter(c.topic.test), sum = aiSum(list);
           if (!list.length) {
             const last = all.filter(c.topic.test).sort((a, b) => b.date.localeCompare(a.date))[0];
             return `ما عندك صرف على ${c.topic.label} ${p.label}${who}.${last ? `\nآخر مرة كانت ${aiDay(last.date)} بمبلغ ${aiM(last.amount)}.` : ''}`;
           }
           let t = `صرفت على ${c.topic.label} ${p.label}${who}: ${aiM(sum)} (${aiTimes(list.length)}).`;
+          if (c.topic.parts) t += '\n' + c.topic.parts.map(x => `• ${x.label}: ${aiM(aiSum(base.filter(x.test)))}`).join('\n');
           if (p.kind !== 'day') t += `\nهذا ${aiPct(sum, aiSum(base))}% من صرفك بنفس الفترة، ومعدل المرة ${aiM(sum / list.length)}.`;
           if (p.kind === 'month') {
             const pp = aiPrevMonth(p), prev = aiSum(aiIn(all, pp).filter(c.topic.test));
@@ -5981,7 +6092,7 @@
       },
 
       topCat(c) {
-        const p = c.period || aiThisMonth(), list = aiIn(getProfileExpenses(), p), cats = aiByCat(list);
+        const p = c.period || aiThisMonth(), list = aiIn(aiExps(), p), cats = aiByCat(list);
         if (!cats.length) return `ما مسجل أي صرف ${p.label}.`;
         const sum = aiSum(list);
         if (c.least) { const x = cats[cats.length - 1]; return `أقل فئة صرفت عليها ${p.label}: ${x.cat.icon} ${x.cat.name} بمبلغ ${aiM(x.sum)}.`; }
@@ -5994,7 +6105,7 @@
 
       biggest(c) {
         const p = c.period || aiThisMonth();
-        let list = aiIn(getProfileExpenses(), p);
+        let list = aiIn(aiExps(), p);
         if (c.topic && !c.topic.unknown) list = list.filter(c.topic.test);
         if (!list.length) return `ما مسجل أي صرف ${p.label}.`;
         const dir = c.least ? 1 : -1;
@@ -6004,15 +6115,15 @@
 
       topDay(c) {
         const p = c.period || aiThisMonth(), m = {};
-        aiIn(getProfileExpenses(), p).forEach(e => { m[e.date] = (m[e.date] || 0) + Number(e.amount); });
+        aiIn(aiExps(), p).forEach(e => { m[e.date] = (m[e.date] || 0) + Number(e.amount); });
         const d = Object.entries(m).sort((a, b) => (c.least ? 1 : -1) * (a[1] - b[1]));
         if (!d.length) return `ما مسجل أي صرف ${p.label}.`;
-        return `${c.least ? 'أقل' : 'أكثر'} يوم صرفت بيه ${p.label}: **${aiDay(d[0][0])}** بمبلغ ${aiM(d[0][1])}.\n\n` + aiLines(getProfileExpenses().filter(e => e.date === d[0][0]), false);
+        return `${c.least ? 'أقل' : 'أكثر'} يوم صرفت بيه ${p.label}: **${aiDay(d[0][0])}** بمبلغ ${aiM(d[0][1])}.\n\n` + aiLines(aiExps().filter(e => e.date === d[0][0]), false);
       },
 
       average(c) {
         const p = c.period || aiThisMonth();
-        let list = aiIn(getProfileExpenses(), p), on = '';
+        let list = aiIn(aiExps(), p), on = '';
         if (c.topic && !c.topic.unknown) { list = list.filter(c.topic.test); on = ` على ${c.topic.label}`; }
         else list = list.filter(e => !aiIsDebt(e));
         if (!list.length) return `ما مسجل صرف${on} ${p.label}.`;
@@ -6024,14 +6135,14 @@
 
       count(c) {
         const p = c.period || aiThisMonth();
-        let list = aiIn(getProfileExpenses(), p);
+        let list = aiIn(aiExps(), p);
         if (c.topic) list = list.filter(c.topic.test);
         const on = c.topic ? ` على ${c.topic.label}` : '';
         return list.length ? `صرفت${on} ${p.label} **${list.length}** ${list.length > 2 && list.length < 11 ? 'مرات' : 'مرة'} بمجموع ${aiM(aiSum(list))}.` : `ولا مرة صرفت${on} ${p.label}.`;
       },
 
       last(c) {
-        let list = [...getProfileExpenses()].map((e, i) => ({ e, i })).sort((a, b) => b.e.date.localeCompare(a.e.date) || a.i - b.i).map(x => x.e);
+        let list = [...aiExps()].map((e, i) => ({ e, i })).sort((a, b) => b.e.date.localeCompare(a.e.date) || a.i - b.i).map(x => x.e);
         if (c.topic) list = list.filter(c.topic.test);
         if (!list.length) return `ما لكيت صرف${c.topic ? ` على ${c.topic.label}` : ''}.`;
         const e = list[0], k = getCategory(e.categoryId), days = Math.round((aiDate(todayStr()) - aiDate(e.date)) / 864e5);
@@ -6040,14 +6151,18 @@
 
       compare(c) {
         if (c.topic && c.topic.unknown) c.topic = null;
+        if (c.topic && c.topic.parts && c.periods.length < 2) {
+          const p = c.period || aiThisMonth(), base = aiIn(aiExps(), p), r = c.topic.parts.map(x => { const l = base.filter(x.test); return { x, sum: aiSum(l), n: l.length }; }).sort((m, n) => n.sum - m.sum);
+          return `${p.label}:\n` + r.map(k => `• ${k.x.label}: ${aiM(k.sum)} (${aiTimes(k.n)})`).join('\n') + `\n\nالفرق بين الأعلى والأقل: ${aiM(r[0].sum - r[r.length - 1].sum)}.`;
+        }
         let [a, b] = c.periods.length > 1 ? c.periods : [aiThisMonth(), c.period && c.period.label !== 'هذا الشهر' ? c.period : aiPrevMonth(aiThisMonth())];
         if (a.from < b.from) [a, b] = [b, a];
-        const f = c.topic && !c.topic.unknown ? c.topic.test : () => true, all = getProfileExpenses().filter(f);
+        const f = c.topic && !c.topic.unknown ? c.topic.test : () => true, all = c.incomeQ ? getProfileIncomes() : aiExps().filter(f);
         const x = aiIn(all, a), y = aiIn(all, b), sx = aiSum(x), sy = aiSum(y), diff = sx - sy;
         let t = `${c.topic && !c.topic.unknown ? c.topic.label + '\n' : ''}• ${a.label}: ${aiM(sx)} (${aiTimes(x.length)})\n• ${b.label}: ${aiM(sy)} (${aiTimes(y.length)})\n\n`;
-        if (!x.length && !y.length) return 'ما عندك صرف مسجل بالفترتين.';
-        t += diff === 0 ? 'الصرف متساوي.' : `صرفك ${a.label} ${diff > 0 ? 'أعلى' : 'أقل'} بـ ${aiM(Math.abs(diff))}${sy ? ` (${aiPct(Math.abs(diff), sy)}%)` : ''}.`;
-        if (!c.topic) {
+        if (!x.length && !y.length) return 'ما كو شي مسجل بالفترتين.';
+        t += diff === 0 ? 'المبلغان متساويان.' : `${c.incomeQ ? 'دخلك' : 'صرفك'} ${a.label} ${diff > 0 ? 'أعلى' : 'أقل'} بـ ${aiM(Math.abs(diff))}${sy ? ` (${aiPct(Math.abs(diff), sy)}%)` : ''}.`;
+        if (!c.topic && !c.incomeQ) {
           const dx = aiSum(x.filter(aiIsDebt)), dy = aiSum(y.filter(aiIsDebt));
           if (dx || dy) t += `\nبدون الديون والسلف: ${aiM(sx - dx)} مقابل ${aiM(sy - dy)}.`;
           const m = {};
@@ -6063,12 +6178,12 @@
       income(c) {
         const p = c.period || aiThisMonth(), list = aiIn(getProfileIncomes(), p);
         if (!list.length) return `ما مسجل أي دخل ${p.label}.`;
-        const inc = aiSum(list), out = aiSum(aiIn(getProfileExpenses(), p));
+        const inc = aiSum(list), out = aiSum(aiIn(aiExps(), p));
         return `دخلك ${p.label}: ${aiM(inc)}.\n` + list.slice(0, 10).map(i => `• ${i.title}: ${aiM(i.amount)} (${aiDay(i.date)})`).join('\n') + `\n\nصرفت منه ${aiM(out)}، والصافي ${aiM(inc - out)}.`;
       },
 
       net(c) {
-        const p = c.period || aiThisMonth(), i = aiSum(aiIn(getProfileIncomes(), p)), o = aiSum(aiIn(getProfileExpenses(), p));
+        const p = c.period || aiThisMonth(), i = aiSum(aiIn(getProfileIncomes(), p)), o = aiSum(aiIn(aiExps(), p));
         const goals = getProfileGoals(), saved = goals.reduce((s, g) => s + (Number(g.savedAmount) || 0), 0);
         return `${p.label}:\n• الدخل: ${aiM(i)}\n• الصرف: ${aiM(o)}\n• الصافي: ${aiM(i - o)}\n\n` +
           (i > o ? `يعني وفّرت ${aiPct(i - o, i)}% من دخلك.` : i ? 'يعني صرفت أكثر من دخلك المسجل.' : 'ما مسجل دخل بهذه الفترة.') +
@@ -6092,7 +6207,8 @@
           return l ? `حد ${c.topic.label}: ${aiM(l)}، وصرفت منه ${aiM(s)}.\n${s > l ? `⚠️ تجاوزته بـ ${aiM(s - l)}.` : `الباقي ${aiM(l - s)}.`}` : `ما محدد حد لفئة ${c.topic.label}. صرفت عليها هذا الشهر ${aiM(s)}.`;
         }
         if (!x.budget) return `ما محدد ميزانية شهرية. صرفك هذا الشهر ${aiM(x.total)}.`;
-        const r = x.budget - x.total;
+        const r = x.budget - x.total, out = aiSkipped(x.p);
+        if (out) return `ميزانيتك الكلية ${aiM(state.monthlyBudget)}، منها ${aiM(out)} راحت هذا الشهر على ${aiSkip.label}.\n\nبدونها تصير ميزانيتك ${aiM(x.budget)}:\n• صرفت منها: ${aiM(x.total)}\n• الباقي: ${aiM(r)}${r > 0 ? ` لـ ${aiDaysTxt(x.left)}، يعني ${aiM(r / x.left)} باليوم` : ''}`;
         let t = `ميزانيتك ${aiM(x.budget)}، وصرفت ${aiM(x.total)} (${aiPct(x.total, x.budget)}%).\n`;
         t += r >= 0 ? `الباقي ${aiM(r)} لـ ${aiDaysTxt(x.left)}، يعني تكدر تصرف ${aiM(r / x.left)} باليوم.` : `⚠️ تجاوزتها بـ ${aiM(-r)}، وباقي ${aiDaysTxt(x.left)} على نهاية الشهر.`;
         const by = aiByCat(x.list), over = by.filter(k => Number(k.cat.limit) && k.sum > Number(k.cat.limit));
@@ -6151,6 +6267,7 @@
       goals(c) {
         const list = c.goals && c.goals.length ? c.goals : getProfileGoals();
         if (!list.length) return 'ما عندك أهداف ادخار. تكدر تضيف هدف من صفحة المدخرات.';
+        if (c.months) return list.map(g => { const left = Math.max(0, g.targetAmount - g.savedAmount); return `• ${g.icon || '🎯'} ${g.title}: حتى توصل خلال ${aiMonthsTxt(c.months)} لازم تدخر ${aiM(left / c.months)} بالشهر.`; }).join('\n');
         const x = aiPace(), net = x.income - x.total, per = c.amount || (net > 0 ? net : 0);
         let t = list.map(g => {
           const left = Math.max(0, g.targetAmount - g.savedAmount);
@@ -6161,8 +6278,66 @@
         return t;
       },
 
+      recent(c) {
+        let l = getProfileExpenses().map((e, i) => ({ e, i })).sort((a, b) => b.e.date.localeCompare(a.e.date) || a.i - b.i).map(x => x.e);
+        if (c.period) l = aiIn(l, c.period);
+        if (c.topic && !c.topic.unknown) l = l.filter(c.topic.test);
+        l = l.slice(0, Math.min(20, c.amount && c.amount <= 20 ? c.amount : 10));
+        return l.length ? `آخر ${aiTimes(l.length)}، ومجموعها ${aiM(aiSum(l))}:\n` + l.map(e => { const k = getCategory(e.categoryId); return `• ${k.icon} ${e.note || k.name}: ${aiM(e.amount)} (${aiDay(e.date)})`; }).join('\n') : 'ما مسجل أي مصروف.';
+      },
+
+      transfers(c) {
+        const p = c.period || aiThisMonth(), l = aiIn(getProfileTransfers(), p).sort((a, b) => b.date.localeCompare(a.date));
+        return l.length ? `حوّلت بين حساباتك ${p.label}: ${aiM(aiSum(l))} (${aiTimes(l.length)})\n` + l.slice(0, 10).map(t => `• ${t.fromName} ← ${t.toName}: ${aiM(t.amount)} (${aiDay(t.date)})`).join('\n') : `ما عندك تحويلات ${p.label}.`;
+      },
+
+      weekday(c) {
+        const p = c.period || { from: '0000', to: '9999', label: 'كل الوقت' }, l = aiIn(aiExps(), p).filter(e => !aiIsDebt(e)), m = AI_DAYS.map(d => ({ d, sum: 0 }));
+        if (!l.length) return `ما مسجل أي صرف ${p.label}.`;
+        l.forEach(e => { m[aiDate(e.date).getDay()].sum += Number(e.amount); });
+        m.sort((a, b) => b.sum - a.sum);
+        return `أكثر يوم بالأسبوع تصرف بيه هو **${m[0].d}** (${p.label}، بدون الديون والسلف):\n` + m.map(x => `• ${x.d}: ${aiM(x.sum)}`).join('\n');
+      },
+
+      judge() {
+        const x = aiPace(), pm = aiPrevMonth(x.p), n = new Date().getDate(), prev = aiIn(aiExps(), pm).filter(e => !aiIsDebt(e) && +e.date.slice(8) <= n), ps = aiSum(prev);
+        let t = `صرفك العادي هذا الشهر ${aiM(x.normal)} (بدون الديون والسلف).`;
+        if (ps) t += `\nبنفس الأيام من الشهر الماضي كان ${aiM(ps)}، يعني ${x.normal > ps ? `زاد ${aiPct(x.normal - ps, ps)}%` : x.normal < ps ? `نقص ${aiPct(ps - x.normal, ps)}%` : 'نفس الشي'}.`;
+        if (x.budget) t += `\nوصرفت ${aiPct(x.total, x.budget)}% من ميزانيتك، ${x.total > x.budget ? 'يعني تجاوزتها ⚠️' : x.end > x.budget ? 'وعلى هذا المعدل تتجاوزها قبل نهاية الشهر ⚠️' : 'وعلى هذا المعدل تبقى ضمنها ✅'}.`;
+        const top = aiByCat(x.list.filter(e => !aiIsDebt(e)))[0];
+        return t + (top ? `\nأعلى فئة عادية: ${top.cat.icon} ${top.cat.name} (${aiM(top.sum)}).` : '');
+      },
+
+      debtPlan(c) {
+        const l = (c.debts.length ? c.debts : getProfileDebts()).filter(d => d.direction === 'owe' && getDebtRemaining(d) > 0).sort((a, b) => getDebtRemaining(a) - getDebtRemaining(b));
+        if (!l.length) return 'ما عليك أي التزامات باقية ✅';
+        const total = l.reduce((a, d) => a + getDebtRemaining(d), 0);
+        if (c.months) return `الباقي عليك ${aiM(total)}. حتى تخلص خلال ${aiMonthsTxt(c.months)} لازم تسدد ${aiM(total / c.months)} بالشهر.`;
+        if (c.amount) return `الباقي عليك ${aiM(total)}. إذا تسدد ${aiM(c.amount)} بالشهر، تخلص خلال ${aiMonthsTxt(Math.ceil(total / c.amount))}.`;
+        const rows = l.map(d => { const pay = [...(d.payments || [])].sort((a, b) => b.date.localeCompare(a.date))[0], amt = Number(d.installmentAmount) || (pay ? Number(pay.amount) : 0); return { d, amt, left: getDebtRemaining(d) }; });
+        const sum = rows.reduce((a, r) => a + r.amt, 0);
+        return `الباقي عليك ${aiM(total)}، مرتبة من الأصغر:\n` + rows.map((r, i) => `${i + 1}. ${r.d.person}: باقي ${aiM(r.left)}${r.amt ? `، وبدفعة ${aiM(r.amt)} بالشهر يخلص خلال ${aiMonthsTxt(Math.ceil(r.left / r.amt))}` : '، وما بيه دفعات مسجلة'}`).join('\n') +
+          (sum ? `\n\nمجموع الدفعات إذا تستمر بنفس المبالغ: ${aiM(sum)} بالشهر.` : '') + '\nالمبالغ محسوبة على آخر دفعة سجلتها لكل واحد. تكدر تسألني: «إذا أدفع 200 ألف بالشهر شوكت أخلص ديوني؟»';
+      },
+
+      savePlan() {
+        const x = aiPace(), all = aiIn(aiExps(), { from: daysAgoStr(29), to: todayStr() }).filter(e => !aiIsDebt(e));
+        const net = x.income - x.total, goals = getProfileGoals().filter(g => g.savedAmount < g.targetAmount);
+        const cuts = aiByCat(all).filter(k => k.n >= 4).slice(0, 2), cut = cuts.reduce((a, k) => a + k.sum / 4, 0);
+        const steps = [];
+        if (x.income) steps.push(net > 0 ? `**ابدأ من الصافي:** دخلك هذا الشهر ${aiM(x.income)} وصرفك ${aiM(x.total)}، يعني باقي ${aiM(net)}. هذا أقصى مبلغ تكدر تدخره هذا الشهر.` : `**قلل الصرف أول:** صرفك أعلى من دخلك المسجل بـ ${aiM(-net)}، فما كو فائض تدخره هذا الشهر.`);
+        steps.push('**حوّل المبلغ يوم الراتب:** اعزل الادخار أول ما يوصل الراتب، واصرف من الباقي، مو العكس.');
+        if (cut) steps.push(`**قلل المتكرر:** إذا نقصت الربع من ${cuts.map(k => `${k.cat.icon} ${k.cat.name}`).join(' و')}، توفر تقريباً ${aiM(cut)} بالشهر.`);
+        if (goals.length) {
+          const g = goals[0], left = g.targetAmount - g.savedAmount, half = Math.floor(net / 2 / 5000) * 5000;
+          steps.push(`**ركز على هدف واحد:** ${half > 0 ? `إذا تدخر نص الصافي (${aiM(half)}) كل شهر، توصل لهدف «${g.title}» خلال ${aiMonthsTxt(Math.ceil(left / half))}.` : `باقي لهدف «${g.title}» ${aiM(left)}.`}`);
+        }
+        const owe = getProfileDebts().filter(d => d.direction === 'owe').reduce((a, d) => a + getDebtRemaining(d), 0);
+        return 'هذه خطة من أرقامك:\n\n' + steps.map((t, i) => `${i + 1}. ${t}`).join('\n\n') + (owe ? `\n\nوتذكر عليك التزامات ${aiM(owe)}، فخلي حساب دفعاتها قبل ما تحدد مبلغ الادخار.` : '');
+      },
+
       advice() {
-        const from = daysAgoStr(29), list = aiIn(getProfileExpenses(), { from, to: todayStr() }).filter(e => !aiIsDebt(e));
+        const from = daysAgoStr(29), list = aiIn(aiExps(), { from, to: todayStr() }).filter(e => !aiIsDebt(e));
         if (list.length < 5) return 'بعد ما عندي مصاريف كافية حتى أنطيك نصيحة دقيقة. سجّل كم يوم وارجع اسألني.';
         const x = aiPace(), cats = aiByCat(list), sum = aiSum(list), tips = [];
         const rep = cats.filter(k => k.n >= 4).slice(0, 2);
@@ -6198,19 +6373,34 @@
 
     function aiIntent(q, c) {
       const h = w => aiHas(q, w);
-      const spend = h('صرفت|صرف|اصرف|صرفي|صرفته|مصروف|مصروفي|مصاريف|مصاريفي|صارف|اشتريت|شريت|انفقت|انصرفت');
+      const spend = h('مصاريف|صرفت|صرف|اصرف|صرفي|صرفته|مصروف|مصروفي|مصاريف|مصاريفي|صارف|اشتريت|شريت|انفقت|انصرفت|صرفنا|خسرت|كلفني|كلفتني|مشتريات|مشترياتي|معاملات|معاملاتي') || /(^|\s)(راح|طلع|طلعت|راحت) مني/.test(q) || (h('دفعت|دفع') && !c.debts.length && !h('دين|ديون|ديوني|دفعات|سلف|سلفه|سلفي|قسط|اقساط|اقساطي'));
+      if (h('حولت|تحويل|تحويلات|تحويلاتي|حول')) return 'transfers';
+      if (h('استلمت|قبضت') && h('الشركه|شركه|راتب|الراتب|حافز|حوافز')) return 'income';
+      if (h('زايد') && h('اصرف|صرفي')) return 'judge';
       const owesWords = h('دين|ديون|ديوني|سلف|سلفه|سلفي|قسط|اقساط|اقساطي|التزامات|التزاماتي|يطلبني|يطلبوني|اطلبه|اطلبهم|اطلب|مطلوب|مديون');
-      const pay = h('سددت|سدد|تسديد|دفعت|دفعات|دفعه|دافع|مسدد|استلمت');
+      const pay = h('سددت|سدد|تسديد|دفعت|دفعات|دفعه|دافع|مسدد|استلمت|دفعته|دفعتها|سددته|سددتها|انطيت|عطيت') || (c.debts.length > 0 && h('صرفته'));
       if (h('سجل|سجلي|ضيف|اضف|ضيفلي') && c.amount) return 'record';
-      if (h('مساعده|ساعدني|شتعرف|شتكدر') || /شنو (تعرف|تكدر|تسوي)|ماذا (تعرف|تستطيع)/.test(q)) return 'help';
-      if (h('قارن|قارنلي|مقارنه|الفرق|فرق|مقابل') || (c.periods.length > 1) || (h('اكثر من|اقل من|اعلي من') && c.period)) return 'compare';
+      if (h('مساعده|ساعدني|شتعرف|شتكدر') || /(^|\s)(شنو|ما) (?:\S+ )?(يمكنك|تستطيع|تكدر|تقدر|بامكانك)/.test(q) || /شنو (تعرف|تكدر|تسوي)|ماذا (تعرف|تستطيع)/.test(q)) return 'help';
+      if (h('قارن|قارنلي|مقارنه|الفرق|فرق|مقابل') || (c.periods.length > 1) || (h('اكثر من|اقل من|اعلي من') && c.period && !c.min && !c.max)) { c.incomeQ = h('دخل|دخلي|راتب|راتبي'); return 'compare'; }
+      c.incomeQ = false;
+      if (/(هل|ليش|شكد|شلون) .*(زايد|عالي|هوايه|كثير|طبيعي|معقول)|(صرفي|مصروفي|مصاريفي) (زايد|زايده|عالي|عاليه|هوايه|كثير|كثيره|طبيعي|معقول|زين|زينه|قليل)/.test(q) || /اصرف (هوايه|كثير|زايد)/.test(q)) return 'judge';
+      if (c.amount && !owesWords && !c.goals.length && !c.min && !c.max && h('اشتري|شرا|الشرا|اشتريه|اشتريها|اخذه')) return 'afford';
+      if (/(دخلي|الراتب|راتبي) (اكثر|اعلي|اقل|اكبر) من (صرفي|مصروفي|مصاريفي)|(صرفي|مصروفي|مصاريفي|صرفت) (اكثر|اعلي|اقل|اكبر) من (دخلي|الراتب|راتبي)/.test(q)) return 'net';
+      if (h('ميزانيه|ميزانيتي') && h('وضع|ملخص|شلون|حاله')) return 'budget';
       if (h('ملخص|لخص|لخصلي|حلل|حللي|تحليل|وضعي|وضع|حالتي|تقرير|شلون اموري')) return 'summary';
+      if ((h('ادخار|ادخر|اجمع|التوفير|توفير') || (h('اوفر') && h('راتب'))) && !c.amount && !c.goals.length && !h('شوكت|متي|اوصل|هدف|اهداف|اهدافي') && h('افضل|احسن|طريقه|طرق|خطه|كيف|شلون|اريد|اكدر|شكد|كم|نصيحه|انصحني|لازم')) return h('خطه|طريقه') || !c.debts.length ? 'savePlan' : 'debts';
       if (h('اوفر|توفير|وفر|نصيحه|نصايح|انصحني|اقلل|تنصحني|اقتصد')) return 'advice';
-      if (h('راتب|الراتب') && h('شوكت|متي|باقي|كم يوم|موعد|يجي|ينزل')) return 'salary';
+      if (h('راتب|الراتب|راتبي') && (h('شوكت|متي|كم يوم|كم يوما|موعد|يجي|ينزل') || /باقي (علي|ل)\s?ال?راتب|باقي (للراتب|عالراتب)|(كم|شكد|كم) يوم/.test(q) || /شوكت (شوكت )?(\S+ )?(ال)?راتب/.test(q))) return 'salary';
+      if (/(باقي|بقي|يبقي|ضل|ظل) (لي )?من (ال)?(راتب|دخل)/.test(q)) return 'net';
       if (h('متكرره|متكرر|المتكرره')) return 'recurring';
-      if (h('اكدر|اقدر|استطيع|يكدر|ينفع|اكدرله') && !h('اوصل|اسدد|اخلص')) return 'afford';
+      if (/(^|\s)(الجو|الطقس|مباراه|نكته|طبخه|اغنيه|فلم|فيلم|رييس|عاصمه|سكان|اسم)(?=\s|$)/.test(' ' + q) && !spend) return null;
+      if (!c.amount && h('اكدر') && h('ميزانيه|ميزانيتي')) return 'budget';
+      if (h('اكدر|اقدر|استطيع|يكدر|ينفع|اكدرله') && !h('اوصل|اسدد|اخلص|اوفر|اقلل')) return 'afford';
+      if (c.amount && /(^|\s)(اذا|لو) (اشتريت|اشتري|صرفت|اصرف|دفعت|شريت)/.test(q) && !owesWords) return 'afford';
       if (c.goals.length || h('هدف|اهداف|اهدافي|هدفي') || (h('اوصل|ادخر|ادخار') && !h('ادخرت'))) return 'goals';
       if (h('تكفي|يكفي|تكفيني|يكفيني|توقع|تتوقع|توقعاتك|اتوقع|متوقع|نهايه الشهر|اخر الشهر|لنهايه')) return 'forecast';
+      if (/(^|\s)(ال)?حد /.test(q) && c.topic && c.topic.cat) return 'budget';
+      if (h('اسدد|اخلص|اسددها|اخلصها|اسددهم') && (owesWords || c.debts.length || h('اسدد|اسددها|اسددهم'))) return 'debtPlan';
       if (c.debts.length || (owesWords && !(spend && !pay))) {
         if (/(يطلبني|يطلبوني)/.test(q) || h('علي|عليه')) c.direction = 'owe';
         if (/(^|\s)(اطلب|اطلبه|اطلبهم)(?=\s|$)/.test(q) || h('الي|يرجعلي')) c.direction = 'owed';
@@ -6220,49 +6410,133 @@
         c.paidQ = pay && !h('باقي|بقي|متبقي|بعد');
         return 'debts';
       }
-      if (h('ميزانيه|ميزانيتي|ميزانية|حد|الحد|متبقي')) return 'budget';
+      if (h('ميزانيه|ميزانيتي|حد|متبقي|متجاوز|تجاوزت')) return 'budget';
+      if ((h('صافي') && !c.topic)) return 'net';
       if (h('ادخرت|مدخرات|مدخراتي|صافي|وفرت|الباقي من الراتب')) return 'net';
       if (h('دخل|دخلي|راتب|راتبي|وارد|ايراد|ايرادات|قبضت|رواتب')) return 'income';
       c.least = h('اقل|اصغر|ارخص');
-      if (h('اخر مره|اخر صرف|اخر مصروف|اخر عمليه|اخر شي')) return 'last';
+      if ((h('اخر مره|اخر صرف|اخر مصروف|اخر عمليه|اخر شي') || /شوكت .*اخر/.test(q))) return 'last';
+      if (/(^|\s)(ال)?اخر (?:(?:\d+|عشر|خمس|ثلاث|اربع|عشره|خمسه) )?(ال)?(مصاريف|مصاريفي|عمليات|عملياتي|معاملات|معاملاتي|صرفيات|مشتريات|مشترياتي)/.test(q)) return 'recent';
+      if (h('نسبه') && c.topic) return 'spend';
+      if (/(اي|اكثر|اعلي) (ال)?(يوم|ايام) (بال|ب|من ال|ال)?اسبوع/.test(q)) return 'weekday';
       if (h('شوكت|متي') && c.topic) return 'last';
-      if (h('معدل|متوسط|معدلي|يوميا') || /صرف\S* اليومي/.test(q)) return 'average';
-      if (/(كم|جم|شكد|عدد) ?(من )?(ال)?(مره|مرات)/.test(q) || h('عدد')) return 'count';
-      if (/(اكثر|اعلي|اقل|باي|اي) يوم/.test(q)) return 'topDay';
+      if (h('معدل|متوسط|معدلي|يوميا|كل يوم|باليوم') || /صرف\S* اليومي/.test(q)) return 'average';
+      if (/(كم|جم|شكد|عدد) ?(من )?(ال)?(مره|مرات)/.test(q) || h('عدد') || /(^|\s)كم (عمليه|عمليات|معامله)/.test(q)) return 'count';
+      if (/(اكثر|اعلي|اقل|اي) يوم/.test(q) && !/اي يوم .*راتب/.test(q)) return 'topDay';
       if (h('اكبر|اغلي|اصغر|ارخص') || /(اعلي|اكثر) (مبلغ|عمليه|مصروف)/.test(q)) return 'biggest';
-      if ((h('اكثر|اعلي|اقل') && !c.topic) || /(اكثر|اعلي|اقل) (فئه|شي|صرف)/.test(q) || (/وين (راح|راحت|تروح|يروح|دتروح|ديروح)/.test(q) && !c.topic)) return 'topCat';
-      const money = h('حساباتي|حسابات|حسابي|رصيد|رصيدي|اموالي|فلوسي|عندي|كاش|املك|بطاقاتي|باقي');
+      if ((h('اكثر|اعلي|اقل') && !c.topic) || /(اكثر|اعلي|اقل) (صنف|شي|صرف)/.test(q) || /شي (اصرف|صرفت) (علي\S* )?(اكثر|اعلي)/.test(q) || (/وين (راح|راحت|تروح|يروح|دتروح|ديروح)/.test(q) && !c.topic)) return 'topCat';
+      const money = h('حساباتي|حسابات|حسابي|رصيد|رصيدي|اموالي|فلوسي|عندي|كاش|املك|بطاقاتي|باقي|بطاقه|محفظتي|فلوس');
       if (spend) return 'spend';
       if (c.account && !h('صرفت')) return 'accounts';
       if (money) return 'accounts';
       if (/^(هلو|هلا|مرحبا|السلام عليكم|سلام|شلونك|صباح|مساء|هاي)/.test(q)) return 'hello';
-      if (h('شكرا|شكراً|مشكور|تسلم|عاشت|ممتاز')) return 'thanks';
+      if (h('شكرا|مشكور|تسلم|عاشت|ممتاز')) return 'thanks';
       return null;
     }
 
+    // أمثلة لكل نوع سؤال: إذا لم تنطبق قاعدة، يُختار النوع صاحب أقرب مثال
+    const AI_EXAMPLES = {
+      "spend": "كم أنفقتُ هذا الشهر|ما مجموع نفقاتي في الشهر الماضي|ما هو إجمالي ما صرفته خلال الأسبوع الماضي|كم بلغت مصروفاتي اليوم|ما الذي أنفقته يوم أمس|أرني نفقاتي ليوم 18/12|كم كلفتني المواصلات في الشهر الماضي|هل اشتريت شيئاً أمس|كم دفعت مقابل المواصلات هذا الشهر|ما المبلغ الذي أنفقته على التدخين|على ماذا أنفقت مالي أمس|كم المبلغ الذي صرفته في شهر نوفمبر|عرفني شكد صرفنا هالاسبوع|كم نفقاتي على الطعام خلال آخر عشرة أيام|شكد طلع مني فلوس البارحة|شكد ماخذ مني التكسي هالشهر|أعطني تفاصيل مصروفات الأسبوع الماضي|شنو جبت اليوم|شكد كلفتني الحلاقة|كم صرفت باستخدام البطاقة|كم صرفت نقداً في الشهر الماضي|شكد دفعت كروة هالشهر|كم أهدرت من المال هذا الأسبوع|شكد خسرت فلوس على السكاير|أريد كشفاً بمصاريفي ليوم الجمعة|شنو مصروفي اليوم|كم مصروف البيت لهذا الشهر|شكد انصرف من بطاقة سوبر كي|بشهر 12 شكد صارف على التكسيات|كم أنفقت بين 1/12 و 15/12|شكد صرفت قبل ثلاثة أيام|مصروف الاكل للشهر الماضي شكد جان|كم صرفت من أول الشهر لليوم|شكد صرفت يوم الخميس|كم من المال صرفت منذ بداية الشهر|شكد دافع على الجكاير هالاسبوع|أريد أن أعرف مصروفي ليوم الثلاثاء|حسبلي مصاريف البارحة|كم بلغ إنفاقي على الاشتراكات|شكد غرامات التكسي هالشهر|هل صرفت شيئاً على الصدقة|صرفيات الشهر الماضي كلها|كم أنفقت باستثناء الديون|شنو دفعت يوم 17/12",
+      "topCat": "ما أكثر فئة أنفقت عليها|أين ذهبت أموالي هذا الشهر|فيمَ أنفقت معظم مالي|على أي شيء أصرف أكثر|وين دتروح فلوسي|فلوسي وين راحت|شنو اكثر شي اصرف عليه|بيش اكثر شي صارف|ما الشيء الذي يستهلك أكثر راتبي|شنو اكثر شي ماكل فلوسي|رتبلي الفئات حسب الصرف|ما ترتيب الفئات من حيث الإنفاق|ما أقل فئة صرفت عليها|ما هي الفئة الأعلى إنفاقاً|على شنو يروح اغلب راتبي|شنو اكثر فئة استهلاك|وين تروح اغلب فلوسي|شنو الي يستهلك راتبي|اكثر الفئات صرفاً|ما أكثر ما أنفق عليه|ما أكثر شيء يأخذ من راتبي|وين اكثر مكان اصرف بي|أي فئة تكلفني أكثر من غيرها",
+      "biggest": "ما أكبر مبلغ دفعته هذا الشهر|ما هي أغلى عملية شراء قمت بها|شنو اغلى شي اشتريته|اكبر مبلغ صرفته بالشهر الماضي|شنو اكبر مصروف عندي|اذكر أعلى خمسة مصاريف|ما أكبر خمس عمليات صرف|شنو اقوى صرفة صرفتها|أكثر مبلغ دفعته مرة وحدة|اغلى مصاريفي|شنو اكبر فلوس طلعت مني مرة وحدة|ما أعلى مصروف سجلته",
+      "accounts": "كم أملك من المال|ما رصيدي الحالي|كم المبلغ المتوفر لدي|كم تبقى لدي من مال|شكد ظل عندي|شكد بقى عندي فلوس|شكد بجيبي|كم في بطاقة سوبر كي|شكد اكو بالبطاقة|ما هي أرصدة حساباتي|كم رصيد جميع حساباتي|شكد فلوسي كلها|شكد عندي كاش بالبيت|هل عندي فلوس كافية|شكد باقي ببطاقة بلي|أين توجد أموالي|بأي حساب عندي أكثر فلوس|كم مجموع ما أملكه|رصيدي شكد|كم معي من نقود|شكد فلوس عندي هسه|كم في حسابي|رصيد كل الحسابات|عندي شكد|شكد متوفر عندي حالياً|كم لدي نقداً|شكد بمحفظتي|ما مجموع أموالي",
+      "budget": "كم تبقى من ميزانيتي|هل تجاوزت ميزانيتي|كم المتبقي من الميزانية الشهرية|شكد ظل من الميزانية|عبرت الميزانية لو لا|هل تخطيت الحد الشهري|كم أستطيع أن أصرف يومياً دون تجاوز الميزانية|شكد ميزانيتي|شنو وضع الميزانية|كم يمكنني أن أصرف من الميزانية|باقيلي شكد من الميزانية|كم صرفت من الميزانية|شكد يحقلي اصرف باقي الشهر|هل بقي شيء من الميزانية|شكد اكدر اصرف بعد|كم بقي من الحد الشهري|الميزانية وين وصلت|هل أنا ضمن الميزانية|كم بقي لي حتى أصل إلى حد الميزانية|الميزانية خلصت|شكد مستهلك من الميزانية",
+      "forecast": "هل ستكفيني الميزانية حتى نهاية الشهر|كم سأنفق حتى آخر الشهر|تكفيني الفلوس لنهاية الشهر لو لا|شكد راح اصرف لنهاية الشهر|شكد متوقع يوصل صرفي|هل راتبي يكفي لنهاية الشهر|توقع مصروفي نهاية الشهر|كم سيكون مجموع إنفاقي نهاية الشهر|راح اكسر الميزانية لو لا|شكد يوصل صرفي نهاية الشهر|هل ستنفد أموالي قبل نهاية الشهر|تتوقع اعبر الميزانية|الفلوس تكفي لحد الراتب|إذا استمريت هكذا كم سأصرف|تكفيني الميزانية لحد الراتب",
+      "debts": "كم عليّ من ديون|ما قيمة الديون المتبقية|لمن أنا مدين|كم أدين لأمي|شكد مطلوب|شكد مطلوب لامي|شكد يطلبني أحمد|منو الي يريد مني فلوس|من يدين لي بالمال|شكد الي بذمتي|ما الأقساط المتبقية عليّ|شكد ظل من سلفة أحمد|كم سددت من ديوني حتى الآن|شكد وفيت من الدين|آخر دفعة دفعتها لأمي|اعرض ديوني|شنو الديون الي عليه|كم المبلغ المتبقي لوالدتي أمي|شكد باقي من سلفة أحمد|كم دفعت من السلفة|هل لي ديون عند أحد|شكد انطيت امي من الدين|كم أنا مديون|اشكد باقي ادفع لامي|من هم الأشخاص الذين أدين لهم|شكد مجموع السلف|تفاصيل دين أحمد|شكد مديون|كم تبقى من القرض|منو مداينني|من أين اقترضت|شكد مسدد لحد هسه|اعرض السلف والأقساط|كم الديون التي لم أسددها بعد|شكد باقيلي وية امي|هل علي أقساط|شكد دفعت لامي لحد الان",
+      "debtPlan": "متى سأنتهي من سداد ديوني|كيف أتخلص من ديوني|كم يجب أن أسدد شهرياً|شوكت اخلص من الدين|شلون اوفي ديوني|شوكت تخلص السلفة|كم أحتاج من الوقت لتسديد ديوني|شلون اخلص من السلف|متى تنتهي السلفة|إذا سددت 300 ألف شهرياً متى تنتهي ديوني|بكم شهر اخلص ديوني|شلون اخلص من ديوني بسرعة|خطة لتسديد الديون|أي دين أسدد أولاً|يا دين اسدد بالاول|كم شهراً يلزمني لإنهاء ديوني|شلون ارجع الديون|رتبلي خطة تسديد",
+      "savePlan": "كيف يمكنني أن أدخر المال|ما أفضل طريقة لتوفير المال|كم ينبغي أن أدخر شهرياً|شلون اجمع فلوس|اريد اجمع فلوس شسوي|اعطني خطة ادخار|علمني شلون ادخر|أريد خطة للتوفير|كم أقدر أوفر من الراتب|ما هي الطريقة المثلى للادخار|شلون اضم فلوس|علمني الادخار|كيف أبدأ بالادخار|شلون اخلي فلوس على صفحة|خطة توفير شهرية|انطيني طريقة احوش بيها فلوس|كيف أبني مدخرات|شكد احط على صفحة كل شهر",
+      "advice": "كيف أقلل مصاريفي|انصحني كيف أخفض نفقاتي|بماذا تنصحني|شلون اقلل صرفي|شنو تنصحني|على شنو اقدر اقلل|وين اكدر اقلل من المصاريف|هل لديك نصائح مالية|شلون انزل مصاريفي|كيف أوقف التبذير|شسوي حتى ما اصرف هواي|شنو تنصحني اسوي|كيف أتوقف عن التبذير|وين غلطي بالصرف|ساعدني أقلل الصرف|على ماذا يجب أن أوفر|كيف أكون أفضل في إدارة مصاريفي|ما المصاريف التي يمكنني الاستغناء عنها|شلون اسيطر على صرفي",
+      "compare": "هل أنفقت هذا الشهر أكثر من الشهر الماضي|ما الفرق بين إنفاقي هذا الشهر والشهر الماضي|صرفت اكثر لو اقل من الشهر الماضي|قارن بين الشهرين|شكد زاد صرفي عن الشهر الماضي|هل زادت مصاريفي عن الشهر السابق|هالشهر لو الشهر الفات صرفت اكثر|قارنلي بين شهر 11 وشهر 12|صرفي احسن لو اسوء من الشهر الماضي|قارن مصروف الأكل بين هذا الشهر والماضي|صرفي زايد عن الشهر الفات لو ناقص|هل تحسن صرفي|شنو الي تغير عن الشهر الماضي|تطور صرفي بين الشهرين|هل صرفي هذا الأسبوع أعلى من الأسبوع الماضي|شنو الفرق عن الشهر الماضي|الجكاير زادت لو قلت عن الشهر الفات",
+      "net": "كم وفرت هذا الشهر|ما صافي دخلي|كم ادخرت الشهر الماضي|شكد زاد عندي من الراتب|شكد وفرت الشهر الماضي|هل دخلي أكثر من مصروفي|شنو الصافي|كم فاض من راتبي|شكد ضميت هالشهر|شكد بقالي من دخلي بعد الصرف|هل أنا رابح أم خاسر هذا الشهر|شكد طلعت زايد هالشهر|الفرق بين دخلي ومصروفي|هل وفرت شيئاً هذا الشهر|شكد فضل من الراتب",
+      "income": "كم كان دخلي الشهر الماضي|ما مصادر دخلي|كم قبضت هذا الشهر|شكد دخلتلي فلوس هالشهر|شكد معاشي|من وين اجتني فلوس هالشهر|كم مجموع إيراداتي|شكد راتبي|اعرض مدخولاتي|كم استلمت من الشركة|شكد جاني فلوس|ما الأموال التي دخلت إلى حسابي|شكد انطوني راتب|منين دخلي|شكد قبضت الشهر الماضي|ما آخر دخل حصلت عليه",
+      "salary": "متى موعد الراتب القادم|كم يوماً تبقى على الراتب|شكد ظل للراتب|شوكت ينزل المعاش|باقي شكم يوم عالراتب|متى سيصل راتبي|بعد كم يوم الراتب|شوكت ينزل الراتب|كم باقي ويجي الراتب|موعد نزول الراتب|كم يوم باقي ويجي المعاش|شوكت راح استلم الراتب",
+      "average": "ما متوسط إنفاقي اليومي|كم أصرف في اليوم|شكد اصرف باليوم|بالمعدل شكد اصرف يوميا|كم معدل صرفي على المواصلات باليوم|ما معدل إنفاقي الشهري|شكد معدل مصروفي|كم أنفق في المتوسط يومياً|شكد اصرف كل يوم تقريبا|كم متوسط صرفي|المعدل اليومي للصرف|شكد يطلع صرفي باليوم|كم أصرف عادةً في اليوم",
+      "last": "متى كانت آخر مرة اشتريت فيها طعاماً|متى آخر مرة حلقت|شوكت اخر مرة صرفت على الجكاير|ما آخر شيء اشتريته|اخر مرة دفعت كروة شوكت|متى اشتريت آخر مرة ملابس|شوكت اخر مرة تسوقت|شوكت اشتريت اخر مرة|ما آخر مصروف سجلته|متى آخر مرة دفعت أجرة تكسي",
+      "count": "كم مرة اشتريت سجائر هذا الشهر|كم عدد عمليات الشراء هذا الشهر|جم مرة ركبت تكسي|كم عملية سجلت هذا الشهر|كم مرة دخنت هذا الأسبوع|كم مرة اشتريت طعاماً الشهر الماضي|كم مرة طلعت تكسي بشهر 11|كم عملية شراء عندي|عدد المصاريف|كم مرة شريت جكاير",
+      "topDay": "ما أكثر يوم أنفقت فيه|في أي يوم صرفت أكثر|يا يوم صرفت بي اكثر شي|شنو اكثر يوم صارف بي|شنو اليوم الي صرفت بي اكثر شي|يا يوم خسرت بي اكثر فلوس|اليوم الأعلى صرفاً|أي يوم كان الأغلى هذا الشهر",
+      "goals": "كم تبقى لأصل إلى هدفي|متى سأحقق هدف السفر|شكد ظل على هدف السفر|شكد جمعت لهدف السيارة|كم وصلت في أهدافي|شكد باقي للسفر|هدف السفر وين وصل|كم أحتاج لإكمال هدف السيارة|شكد لازم اجمع بالشهر للسفر|شكد وصلت بهدفي|متى أكمل مبلغ الهدف|كم جمعت للسفر|تقدم أهدافي|هل اقتربت من هدف السفر|شكد ناقصني للسفر",
+      "afford": "هل أستطيع شراء هاتف بـ 400 ألف|هل يمكنني شراء ساعة بسعر 50 ألف|يصير اشتري حذاء ب 60 الف|عندي مجال اصرف 100 الف|تنصحني اشتري ايفون ب 900 الف|هل يكفي رصيدي لشراء شيء بـ 700 ألف|اذا دفعت 200 الف شنو يبقى|شنو رأيك اشتري لابتوب ب مليون|تكفي فلوسي لشراء دراجة ب 250 الف|أقدر على شراء سيارة|يناسبني اشتري تلفون|هل السعر مناسب لوضعي|أريد أشتري تلفزيون بـ 450 ألف شنو تكول|هل وضعي يسمح بشراء كاميرا بـ 600 ألف",
+      "summary": "أعطني ملخصاً عن وضعي المالي|كيف وضعي المالي|شلون وضعي هالشهر|شلوني ماليا|انطيني تقرير|حلل مصاريفي|شنو رأيك بوضعي المالي|ما هو وضعي|سويلي تقرير عن فلوسي|شنو وضعي|لخصلي الشهر|شلون ماشية اموري المالية|نظرة عامة على أموالي|شنو اخبار فلوسي|أريد نظرة سريعة على وضعي",
+      "judge": "هل إنفاقي مرتفع|هل أنا مبذر|دا اصرف هواي لو لا|هل أصرف كثيراً|هل مصاريفي طبيعية|صرفي زين لو لا|هل أنا أصرف أكثر من اللازم|صرفي معقول|هل أصرف بشكل جيد|اني مبذر لو مقتصد|هل مصروفي ضمن المعقول|صاير اصرف زايد",
+      "recent": "أظهر لي آخر المعاملات|ما آخر عشر عمليات|وريني آخر شي سجلته|اعرض آخر 3 معاملات|شنو سجلت اليوم آخر شي|شنو سجلت بالاخير|آخر العمليات|ما آخر ما سجلته من مصاريف",
+      "transfers": "كم حولت بين حساباتي|شنو التحويلات الي سويتها|شكد نقلت من البيت للمحفظة|فلوس حولتها بين الحسابات|كم مرة حولت فلوس بين الحسابات",
+      "recurring": "ما هي مصاريفي الثابتة|شنو اشتراكاتي الشهرية|شنو الاشياء الي ادفعها كل شهر|ما الدفعات التي تتكرر شهرياً|شنو ادفع كل شهر ثابت|الاشتراكات المتكررة|شنو الاشياء الثابتة الي ادفعها",
+      "weekday": "في أي أيام الأسبوع أصرف أكثر",
+      "help": "ماذا يمكنك أن تفعل|شنو تكدر تجاوبني|شنو تعرف|شنو فايدتك|كيف أستخدمك|شسألك|شنو الاسئلة الي تعرفها|شنو اكدر اسألك",
+      "hello": "السلام عليكم|شلونك|مرحباً|هلا|صباح الخير|مساء الخير|هاي|شخبارك|شخبارك",
+      "thanks": "شكراً جزيلاً|عاشت ايدك|ممنون|تسلم|رحم الله والديك|يعطيك العافية|كلش ممنون منك"
+      };
+    let aiIndex = null;
+    function aiVec(text) {
+      const v = {};
+      text.split(' ').filter(w => w && !/\d/.test(w)).forEach(w => {
+        w = aiBare(w);
+        v[w] = (v[w] || 0) + 1.5;
+        const p = '_' + w + '_';
+        for (let i = 0; i + 3 <= p.length; i++) { const g = p.slice(i, i + 3); v[g] = (v[g] || 0) + 0.5; }
+      });
+      return v;
+    }
+    function aiNearest(q) {
+      if (!aiIndex) {
+        const rows = Object.entries(AI_EXAMPLES).flatMap(([intent, t]) => t.split('|').map(x => ({ intent, v: aiVec(aiPeriods(aiCanon(aiNorm(x))).rest) }))), df = {};
+        rows.forEach(r => Object.keys(r.v).forEach(k => { df[k] = (df[k] || 0) + 1; }));
+        aiIndex = { rows, w: k => Math.log(1 + rows.length / (df[k] || 0.5)) };
+        rows.forEach(r => { r.n = Math.sqrt(Object.entries(r.v).reduce((s, [k, x]) => s + (x * aiIndex.w(k)) ** 2, 0)) || 1; });
+      }
+      const v = aiVec(q), n = Math.sqrt(Object.entries(v).reduce((s, [k, x]) => s + (x * aiIndex.w(k)) ** 2, 0)) || 1;
+      let best = { sim: 0, intent: null };
+      aiIndex.rows.forEach(r => {
+        let d = 0;
+        for (const k in v) if (r.v[k]) d += v[k] * r.v[k] * aiIndex.w(k) ** 2;
+        const sim = d / n / r.n;
+        if (sim > best.sim) best = { sim, intent: r.intent };
+      });
+      return best;
+    }
+
     function aiAnswer(question) {
-      const q = aiNorm(question);
-      const { list: periods, rest } = aiPeriods(q);
-      const c = { periods, period: periods[0] || null, amount: aiAmount(rest) };
+      const q = aiCanon(aiNorm(question));
+      const parsed = aiPeriods(q), periods = parsed.list, ex = aiExclude(parsed.rest), rest = ex.rest;
+      aiSkip = ex.skip;
+      const mm = rest.match(/(?:خلال|بمده|بظرف|في|ب) ?(\d+) (?:شهر|اشهر|شهور)(?=\s|$)|(?:^|\s)(?:خلال|بمده|بظرف) (سنه|شهرين|سنتين)/);
+      const months = mm ? (+mm[1] || { 'سنه': 12, 'شهرين': 2, 'سنتين': 24 }[mm[2]]) : 0;
+      const th = rest.match(/(اكثر من|فوق|اعلي من|اكبر من|تعدت|اقل من|تحت|اصغر من) ?(\d+ ?(?:الاف|الف|مليون)?)/);
+      const c = { periods, period: periods[0] || null, months, amount: aiAmount(mm ? rest.replace(mm[0], ' ') : rest) };
+      if (th) c[/^(اقل|تحت|اصغر)/.test(th[1]) ? 'max' : 'min'] = aiAmount(th[2]);
       c.debts = aiFind(rest, getProfileDebts(), d => d.person);
       c.goals = aiFind(rest, getProfileGoals(), g => g.title);
       const accs = aiFind(rest, getProfileAccounts(), a => a.name);
       c.cash = aiHas(rest, 'كاش|نقد|نقدي'); c.card = aiHas(rest, 'بطاقه|بطاقات|بطاقاتي');
       c.topic = aiTopic(rest);
       // «البيت» اسم فئة واسم حساب: «من البيت» أو السؤال عن الرصيد يعني الحساب
-      const accHint = /(^|\s)(من|ب)\s?\S/.test(rest) || aiHas(rest, 'عندي|رصيد|حساب|بطاقه|محفظه|محفظتي|محفضتي|باقي');
+      const accHint = !/(^|\s)(?:(?:علي|ع) \S|عال\S)/.test(rest) && !aiHas(rest, 'ميزانيه|ميزانيتي|حد|الحد') && (/(^|\s)من (?!غير|دون|مجموع|اجمالي)\S/.test(rest) || aiHas(rest, 'عندي|رصيد|حساب|بطاقه|محفظه|محفظتي|محفضتي|باقي'));
       const known = c.topic && !c.topic.unknown;
       if (accs.length === 1 && (!known || accHint)) { c.account = accs[0]; if (!known || aiFind(c.topic.label, accs, a => a.name).length) c.topic = null; }
-      c.list = aiHas(rest, 'شنو|شنهي|ماذا|تفاصيل|اعرض|وريني|قائمه|عمليات|ما هي|ماهي');
+      c.list = aiHas(rest, 'شنو|شنهي|ماذا|تفاصيل|اعرض|وريني|قايمه|عمليات|ما هي|ماهي');
+      if (th) c.list = true;
       let intent = aiIntent(rest, c);
+      if (!intent || (intent === 'spend' && c.topic && c.topic.unknown && !/(^|\s)(?:علي \S|عال\S)/.test(rest))) {
+        const off = !intent && /(^|\s)(ال)?(جو|طقس|مباراه|نكته|اغنيه|فلم|فيلم|رييس|عاصمه|سكان|قصيده|مسافه|دولار)(?=\s|$)/.test(rest);
+        const near = off ? { sim: 0 } : aiNearest(rest);
+        const about = c.topic && !c.topic.unknown;
+        if (about && near.sim < 0.7) intent = aiHas(rest, 'احسن|افضل|وصفه|اطبخ|اسوي|معني|سعر|عنوان') ? null : aiLast ? intent : 'spend';
+        else if (near.sim > (intent ? 0.55 : 0.42) && !(!intent && (periods.length || (c.topic && !c.topic.unknown)) && rest.split(' ').length < 3)) {
+          intent = near.intent;
+          if (c.topic && c.topic.unknown) c.topic = null;
+        }
+      }
+      if (!intent && c.topic && c.topic.unknown) c.period = null;
+      if (th && (!intent || ['biggest', 'topCat', 'accounts'].includes(intent))) intent = 'spend';
+      if (!intent && c.topic && !c.topic.unknown && !aiLast && !aiHas(rest, 'احسن|افضل|وصفه|اطبخ|معني|سعر|عنوان|سكان|العراق|عاصمه|رييس')) intent = 'spend';
       if (c.account && intent !== 'spend' && !['accounts', 'last', 'record'].includes(intent)) c.account = null;
 
       if (!intent) {
         const follow = aiLast && !['hello', 'thanks', 'help', 'unknown', 'record'].includes(aiLast.intent);
-        const slot = c.period || (c.topic && !c.topic.unknown) || (c.amount && ['afford', 'goals', 'debts'].includes(aiLast && aiLast.intent));
-        if (!slot) intent = 'unknown';
+        const slot = aiSkip || c.period || (c.topic && !c.topic.unknown) || (c.amount && ['afford', 'goals', 'debts'].includes(aiLast && aiLast.intent));
+        if (!slot || aiHas(rest, 'احسن|افضل|وصفه|اطبخ|معني|سعر|عنوان|سكان|العراق|عاصمه|رييس')) intent = 'unknown';
         else if (follow) {
-          intent = ['compare', 'accounts', 'summary', 'advice', 'forecast', 'salary', 'recurring'].includes(aiLast.intent) ? 'spend' : aiLast.intent;
+          intent = !(aiSkip && !c.period && !c.topic) && ['compare', 'accounts', 'summary', 'advice', 'forecast', 'salary', 'recurring'].includes(aiLast.intent) ? 'spend' : aiLast.intent;
           if (intent === 'last' && c.period) intent = 'spend';
           const o = aiLast.c;
           if (!c.topic || c.topic.unknown) c.topic = o.topic;
@@ -6272,7 +6546,9 @@
           if (!c.goals.length) c.goals = o.goals;
         } else intent = 'spend';
       }
-      const text = AI_ANSWERS[intent](c);
+      let text = AI_ANSWERS[intent](c);
+      if (aiSkip && !['debts', 'debtPlan', 'accounts', 'income', 'savePlan', 'budget', 'recent', 'transfers'].includes(intent)) text += `\n\nهذا الحساب بدون ${aiSkip.label}.`;
+      aiSkip = null;
       if (intent !== 'unknown') aiLast = { intent, c };
       return text;
     }
