@@ -12,7 +12,18 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="مصاريفي">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <script>if('serviceWorker' in navigator)addEventListener('load',function(){var had=!!navigator.serviceWorker.controller,rl=false;navigator.serviceWorker.addEventListener('controllerchange',function(){if(had&&!rl){rl=true;location.reload()}});navigator.serviceWorker.register('sw.js').catch(function(){})});if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(function(){});</script>
+  <script>
+  // التحديث: يفحص عند الفتح وعند الرجوع للتطبيق، ولا يعيد التحميل أثناء الكتابة أو فتح نافذة
+  if('serviceWorker' in navigator)addEventListener('load',function(){
+    var sw=navigator.serviceWorker,had=!!sw.controller,due=false,reg=null;
+    function busy(){var m=document.getElementById('modal-root'),a=document.activeElement;return (m&&!m.classList.contains('hidden'))||(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName));}
+    function go(){if(due&&!busy()){due=false;location.reload();}}
+    sw.addEventListener('controllerchange',function(){if(had){due=true;go();}had=true;});
+    sw.register('sw.js',{updateViaCache:'none'}).then(function(r){reg=r;}).catch(function(){});
+    document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'){go();if(reg)reg.update().catch(function(){});}});
+  });
+  if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(function(){});
+  </script>
   <!-- Tailwind CSS (محلي) -->
   <script src="tailwind.js"></script>
   <!-- Google Fonts: Cairo -->
@@ -413,6 +424,7 @@
     // ==========================================
     const STORAGE_KEY = 'masarifi_app_v4_data';
     const MAX_SAVED_THEMES = 20;
+    const APP_VERSION = '4.0.23';
 
     // التاريخ بتوقيت الجهاز نفسه (وليس غرينتش)
     const localDateStr = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -526,7 +538,8 @@
       debts: [],
       // سجل المعاملات الموحد داخل «التحليل» (كل صرف أو تحويل أو دخل أو دين) مع إمكانية الرجوع
       activityLog: [],
-      savingsGoals: []
+      savingsGoals: [],
+      aiReports: [] // أسئلة علّمها المستخدم بأن جوابها خطأ
     };
 
     let state = loadState();
@@ -2685,13 +2698,14 @@
         </header>
 
         <div id="chat-box" class="space-y-3">
-          ${chat.map(msg => `
-            <div class="flex ${msg.sender === 'user' ? 'justify-start' : 'justify-end'}">
+          ${chat.map((msg, i) => `
+            <div class="flex flex-col ${msg.sender === 'user' ? 'items-start' : 'items-end'}">
               <div class="max-w-[88%] rounded-2xl px-4 py-3 text-[13px] leading-relaxed font-semibold shadow-sm ${
                 msg.sender === 'user'
                   ? 'bg-[#2E7D32] text-white rounded-tr-sm'
                   : 'card-soft text-main rounded-tl-sm'
               }">${aiHTML(msg.text)}</div>
+              ${msg.q ? `<button onclick="toggleAiReport(${i}, this)" class="ai-report tactile-btn mt-1 px-3 py-2 rounded-full text-[11px] font-bold ${msg.reportId ? 'text-accent' : 'text-muted'}">${msg.reportId ? AI_REPORT_ON : AI_REPORT_OFF}</button>` : ''}
             </div>
           `).join('')}
         </div>
@@ -3022,6 +3036,16 @@
 
         <section class="mb-5">
           <div class="card-soft divide-y divide-[var(--border-card)]">
+            <div onclick="openAiReports()" class="p-4 flex items-center justify-between cursor-pointer">
+              <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-soft-box flex items-center justify-center text-accent"><span class="text-lg">👎</span></div>
+                <div>
+                  <div class="font-extrabold text-sm text-main">أسئلة جوابها خطأ</div>
+                  <div class="text-xs font-bold text-muted">${(state.aiReports || []).length ? `محفوظ ${state.aiReports.length}، اضغط لنسخها` : 'أسئلة علّمتها في «اسأل ال AI»'}</div>
+                </div>
+              </div>
+              <i data-lucide="chevron-left" class="w-4 h-4 text-muted"></i>
+            </div>
             <div onclick="switchTab('support')" class="p-4 flex items-center justify-between cursor-pointer">
               <div class="flex items-center gap-3">
                 <div class="w-10 h-10 rounded-xl bg-soft-box flex items-center justify-center text-accent">
@@ -3054,7 +3078,8 @@
           <div class="text-xs font-extrabold text-sub mb-2 px-1">عن التطبيق</div>
           <div class="card-soft p-4">
             <div class="font-extrabold text-base text-main">مصاريفي</div>
-            <div class="text-xs font-bold text-muted mt-0.5">الإصدار 4.0.21</div>
+            <div class="text-xs font-bold text-muted mt-0.5">الإصدار ${APP_VERSION}</div>
+            <button onclick="checkForUpdate(this)" class="w-full mt-3 bg-soft-box py-3 px-3 rounded-2xl text-xs font-extrabold text-main tactile-btn">فحص التحديثات</button>
             <p class="text-xs font-bold text-sub leading-relaxed mt-2">
               مصاريفي — تتبّع مصاريف العائلة بالصوت والكتابة باللهجة العراقية مع إدارة الحسابات والسلف والأقساط والسمات المخصصة.
             </p>
@@ -5627,6 +5652,35 @@
       render();
     }
 
+    // يقارن الإصدار المرفوع على GitHub بالموجود على الهاتف، ويحمّله عند وجود أحدث
+    async function checkForUpdate(btn) {
+      const label = t => { btn.textContent = t; };
+      label('جارٍ الفحص…');
+      let live;
+      try {
+        const r = await fetch('sw.js?fresh=' + Date.now(), { cache: 'no-store' });
+        live = r.ok && Number(((await r.text()).match(/masarifi-v(\d+)/) || [])[1]);
+      } catch (e) {}
+      if (!live) { label('تعذر الفحص، تأكد من الإنترنت'); return; }
+      const mine = Number(APP_VERSION.split('.').pop());
+      if (live <= mine) { label(live === mine ? '✓ عندك آخر إصدار' : `المرفوع على GitHub أقدم: ${live}`); return; }
+      label('يوجد إصدار أحدث، جارٍ التحميل…');
+      // لا نحذف النسخة الحالية إلا بعد وصول الجديدة كاملة، حتى يبقى التطبيق يعمل
+      try {
+        const page = await fetch('index.html?fresh=' + Date.now(), { cache: 'no-store' }), html = await page.clone().text();
+        if (!page.ok || !html.includes(`APP_VERSION = '4.0.${live}'`)) { label(`ارفع index.html أيضاً، فالمرفوع منه قديم`); return; }
+        const reg = await navigator.serviceWorker.getRegistration();
+        if (reg) await reg.update().catch(() => {});
+        await new Promise(ok => setTimeout(ok, 1500));
+        const names = (await caches.keys()).filter(k => k.startsWith('masarifi-'));
+        for (const k of names) {
+          const c = await caches.open(k);
+          for (const u of ['./', 'index.html']) await c.put(u, new Response(html, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }));
+        }
+        location.reload();
+      } catch (e) { label('ما اكتمل التحميل، جرّب مرة ثانية'); }
+    }
+
     async function exportBackupJSON() {
       const text = JSON.stringify(state, null, 2);
       const base = `masarifi-backup-${todayStr()}`;
@@ -5753,6 +5807,7 @@
     // 7.5 «اسأل ال AI»: يفهم السؤال محلياً ويحسب الجواب من بيانات الجهاز (لا يرسل شيئاً للإنترنت)
     // ==========================================
     let aiChat = [];       // محادثة الجلسة الحالية فقط، لا تُحفظ
+    let aiInfo = null;     // كيف فُهم السؤال الأخير
     let aiLast = null;     // آخر سؤال مفهوم، لأسئلة المتابعة مثل «والشهر الماضي؟»
 
     const AI_MONTHS = ['كانون الثاني', 'شباط', 'آذار', 'نيسان', 'أيار', 'حزيران', 'تموز', 'آب', 'أيلول', 'تشرين الأول', 'تشرين الثاني', 'كانون الأول'];
@@ -6549,6 +6604,7 @@
       let text = AI_ANSWERS[intent](c);
       if (aiSkip && !['debts', 'debtPlan', 'accounts', 'income', 'savePlan', 'budget', 'recent', 'transfers'].includes(intent)) text += `\n\nهذا الحساب بدون ${aiSkip.label}.`;
       aiSkip = null;
+      aiInfo = { intent, topic: c.topic ? c.topic.label : '', period: c.period ? c.period.label : '' };
       if (intent !== 'unknown') aiLast = { intent, c };
       return text;
     }
@@ -6573,8 +6629,11 @@
       const q = question.trim();
       if (!q) return;
       let text;
+      aiInfo = null;
       try { text = aiAnswer(q); } catch (e) { console.error(e); text = 'صار خلل وأني أحسب الجواب. جرّب تكتب السؤال بطريقة ثانية.'; }
-      aiChat.push({ sender: 'user', text: q }, { sender: 'bot', text });
+      const before = [...aiChat].reverse().find(m => m.sender === 'user');
+      const talk = aiInfo && ['hello', 'thanks', 'help'].includes(aiInfo.intent);
+      aiChat.push({ sender: 'user', text: q }, { sender: 'bot', text, q: talk ? '' : q, info: aiInfo, before: before ? before.text : '' });
       document.getElementById('assistant-input').value = '';
       render();
       const main = document.getElementById('main-view'), rows = document.querySelectorAll('#chat-box > div'), mine = rows[rows.length - 2];
@@ -6584,6 +6643,94 @@
       if (!motionOff()) [mine, rows[rows.length - 1]].forEach((el, i) => el.animate(
         [{ opacity: 0, transform: `translateY(${MOTION.rise}px)` }, { opacity: 1, transform: 'translateY(0)' }],
         { duration: MOTION.item, delay: i * 120, easing: 'ease-out', fill: 'backwards' }));
+    }
+
+    // «هذا الجواب خطأ»: يُحفظ السؤال وكيف فُهم فقط، بدون الجواب ومبالغه
+    const AI_REPORT_OFF = '👎 هذا الجواب خطأ', AI_REPORT_ON = '✓ انحفظ — اضغط للتراجع';
+    const AI_INTENT_NAMES = { spend: 'مجموع الصرف', topCat: 'أعلى الفئات', biggest: 'أكبر المصاريف', topDay: 'أكثر يوم صرف', weekday: 'أيام الأسبوع', average: 'المعدل اليومي', count: 'عدد المرات', last: 'آخر مرة', recent: 'آخر العمليات', compare: 'مقارنة', income: 'الدخل', net: 'الصافي', accounts: 'رصيد الحسابات', budget: 'الميزانية', forecast: 'توقع', afford: 'إمكانية الشراء', debts: 'الديون', debtPlan: 'خطة تسديد', goals: 'الأهداف', savePlan: 'خطة ادخار', advice: 'نصائح', judge: 'تقييم الصرف', salary: 'موعد الراتب', recurring: 'المتكررة', transfers: 'التحويلات', summary: 'ملخص', record: 'تسجيل', unknown: 'لم يفهمه' };
+
+    function toggleAiReport(i, btn) {
+      const m = aiChat[i];
+      if (!m) return;
+      if (m.reportId) {
+        state.aiReports = state.aiReports.filter(r => r.id !== m.reportId);
+        m.reportId = null;
+      } else {
+        m.reportId = 'air-' + Date.now();
+        state.aiReports = [{ id: m.reportId, q: m.q, before: m.before, date: todayStr(), ...(m.info || { intent: 'unknown', topic: '', period: '' }) }, ...(state.aiReports || [])].slice(0, 200);
+        showToast('انحفظ السؤال. تلكاه بالإعدادات');
+      }
+      saveState();
+      btn.textContent = m.reportId ? AI_REPORT_ON : AI_REPORT_OFF;
+      btn.classList.toggle('text-accent', !!m.reportId);
+      btn.classList.toggle('text-muted', !m.reportId);
+    }
+
+    function aiReportLine(r) {
+      return [AI_INTENT_NAMES[r.intent] || r.intent, r.topic, r.period].filter(Boolean).join('، ');
+    }
+    function aiReportsText() {
+      return `أسئلة أخطأ فيها «اسأل ال AI» (الإصدار ${APP_VERSION})\n\n` + state.aiReports.map((r, i) =>
+        `${i + 1}. ${r.q}${r.before ? `\n   السؤال الذي قبله: ${r.before}` : ''}\n   فهمه: ${aiReportLine(r)}`).join('\n\n');
+    }
+
+    function openAiReports() {
+      const list = state.aiReports || [];
+      openModal(`
+        <div class="bottom-sheet-panel w-full max-w-[430px] rounded-t-[32px] sm:rounded-[32px] p-5">
+          <div class="sheet-handle w-10 h-1.5 bg-[var(--border-c)] rounded-full mx-auto mb-4"></div>
+          <div class="font-extrabold text-base text-main mb-1">أسئلة جوابها خطأ</div>
+          ${list.length ? `
+            <div class="text-xs font-bold text-muted mb-3 leading-relaxed">القائمة فيها أسئلتك وكيف فهمها التطبيق فقط، بدون أرصدتك ومبالغ الأجوبة.</div>
+            <div class="space-y-2 overflow-y-auto" style="max-height:44vh">
+              ${list.map(r => `
+                <div class="bg-soft-box rounded-2xl p-3 flex items-start justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="text-sm font-bold text-main break-words">${aiHTML(r.q)}</div>
+                    <div class="text-[11px] font-bold text-muted mt-0.5">فهمه: ${aiHTML(aiReportLine(r))}</div>
+                  </div>
+                  <button onclick="removeAiReport('${r.id}')" aria-label="حذف السؤال" class="tactile-btn w-9 h-9 rounded-full flex items-center justify-center text-sub shrink-0"><i data-lucide="x" class="w-4 h-4"></i></button>
+                </div>`).join('')}
+            </div>
+            <button onclick="copyAiReports(this)" class="accent-action-btn w-full mt-4 py-3.5 rounded-2xl font-extrabold text-sm">نسخ القائمة</button>
+            <button onclick="clearAiReports(this)" class="w-full mt-2 py-3 rounded-2xl font-bold text-xs text-[#E53935] tactile-btn">مسح القائمة</button>`
+          : `<div class="text-sm font-bold text-sub my-4 leading-relaxed">ما محفوظ شي. إذا جاوبك ال AI خطأ، اضغط «هذا الجواب خطأ» تحت الجواب.</div>
+            <button onclick="closeModal()" class="w-full py-3.5 rounded-2xl font-extrabold text-sm tactile-btn bg-soft-box text-main">حسناً</button>`}
+        </div>`);
+      lucide.createIcons();
+    }
+
+    function dropAiReports(keep) {
+      state.aiReports = state.aiReports.filter(keep);
+      const ids = new Set(state.aiReports.map(r => r.id));
+      aiChat.forEach(m => { if (m.reportId && !ids.has(m.reportId)) m.reportId = null; });
+      saveState();
+      render();
+      openAiReports();
+    }
+    function removeAiReport(id) { dropAiReports(r => r.id !== id); }
+    function clearAiReports(btn) {
+      if (!btn.dataset.sure) { btn.dataset.sure = '1'; btn.textContent = 'اضغط مرة ثانية للتأكيد'; return; }
+      dropAiReports(() => false);
+    }
+
+    function copyAiReports(btn) {
+      const text = aiReportsText();
+      const done = ok => { btn.textContent = ok ? '✓ انتسخت، الصقها بالمحادثة' : 'ما انتسخت، جرّب مرة ثانية'; };
+      const old = () => {
+        const t = document.createElement('textarea');
+        t.value = text;
+        t.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px';
+        document.body.appendChild(t);
+        t.select();
+        t.setSelectionRange(0, text.length);
+        let ok = false;
+        try { ok = document.execCommand('copy'); } catch (e) {}
+        t.remove();
+        done(ok);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => done(true), old);
+      else old();
     }
 
     function newAiChat() {
