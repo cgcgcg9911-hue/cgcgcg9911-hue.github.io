@@ -424,7 +424,7 @@
     // ==========================================
     const STORAGE_KEY = 'masarifi_app_v4_data';
     const MAX_SAVED_THEMES = 20;
-    const APP_VERSION = '4.0.26';
+    const APP_VERSION = '4.0.27';
 
     // التاريخ بتوقيت الجهاز نفسه (وليس غرينتش)
     const localDateStr = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -2046,9 +2046,12 @@
                       <div class="text-[11px] font-bold text-muted mt-0.5">${formatArabicDate(inc.date)}</div>
                     </div>
                   </div>
-                  <div class="flex items-center gap-2.5">
-                    <span class="font-extrabold text-sm text-accent">+${formatNum(inc.amount)}</span>
-                    <button onclick="deleteIncome('${inc.id}')" class="p-1.5 text-muted hover:text-[#E53935] tactile-btn">
+                  <div class="flex items-center gap-1 shrink-0">
+                    <span class="font-extrabold text-sm text-accent ml-1.5">+${formatNum(inc.amount)}</span>
+                    <button onclick="openEditIncomeModal('${inc.id}')" aria-label="تعديل المبلغ" class="w-10 h-10 flex items-center justify-center text-muted tactile-btn">
+                      <i data-lucide="pencil" class="w-4 h-4"></i>
+                    </button>
+                    <button onclick="deleteIncome('${inc.id}')" aria-label="حذف الدخل" class="w-10 h-10 flex items-center justify-center text-muted hover:text-[#E53935] tactile-btn">
                       <i data-lucide="trash-2" class="w-4 h-4"></i>
                     </button>
                   </div>
@@ -5090,9 +5093,45 @@
       saveState();
       render();
       // تسجيل الراتب قرب موعده: نسأل مباشرة عن بداية الشهر الجديد
-      const isSalary = tempIncomeType === 'fixed' || aiNorm(title).includes('راتب');
+      const isSalary = aiNorm(title).includes('راتب');
       if (isSalary && state.monthlyReset && getDaysUntilSalary() <= 7) openMonthStartSheet();
       else openPostSaveUndoSheet(lastCreatedTx.title);
+    }
+
+    function openEditIncomeModal(id) {
+      const inc = state.incomes.find(i => i.id === id);
+      if (!inc) return;
+      const acc = state.accounts.find(a => a.id === inc.accountId);
+      openModal(`
+        <div class="bottom-sheet-panel w-full max-w-[430px] rounded-t-[32px] sm:rounded-[32px] p-5">
+          <div class="sheet-handle w-10 h-1.5 bg-[var(--border-card)] rounded-full mx-auto mb-3 cursor-grab"></div>
+          <h2 class="text-base font-extrabold text-main text-center">تعديل المبلغ</h2>
+          <p class="text-xs font-bold text-sub text-center mt-1 mb-4">${inc.title} — ${formatArabicDate(inc.date)}</p>
+          <div class="bg-soft-box rounded-2xl p-4 text-center mb-2">
+            <input id="edit-inc-amount" type="number" inputmode="numeric" value="${Number(inc.amount) || 0}" class="w-full bg-transparent text-center text-4xl font-extrabold text-accent focus:outline-none" />
+          </div>
+          <button type="button" onclick="appendTripleZero('edit-inc-amount')" class="tab-pill-active tactile-btn font-extrabold text-xs px-3.5 py-2 rounded-full">+000</button>
+          <p class="text-[11px] font-bold text-muted mt-3 leading-relaxed">${acc ? `سيتغير رصيد «${acc.name}» بمقدار الفرق.` : 'هذا الدخل غير مرتبط بحساب، فلن يتغير أي رصيد.'}</p>
+          <button onclick="saveIncomeAmount('${inc.id}')" class="accent-action-btn w-full mt-4 py-3.5 rounded-2xl font-extrabold text-sm">حفظ التعديل</button>
+          <button onclick="closeModal()" class="w-full mt-1 py-3 rounded-2xl text-xs font-extrabold text-muted tactile-btn">إلغاء</button>
+        </div>`);
+    }
+
+    function saveIncomeAmount(id) {
+      const inc = state.incomes.find(i => i.id === id), amount = Number(document.getElementById('edit-inc-amount').value);
+      if (!inc) return;
+      if (!amount || amount <= 0) { showToast('أدخل مبلغاً صحيحاً'); return; }
+      const diff = amount - (Number(inc.amount) || 0);
+      if (diff) {
+        inc.amount = amount;
+        adjustAccountBalance(inc.accountId, diff);
+        // السجل أيضاً، حتى يعيد زر الرجوع المبلغ الصحيح
+        state.activityLog.forEach(l => { if (l.type === 'income' && l.refId === id && !l.reverted) l.amount = amount; });
+        saveState();
+      }
+      closeModal();
+      render();
+      showToast(diff ? 'تم تعديل المبلغ' : 'لم يتغير المبلغ');
     }
 
     function deleteIncome(id) {
