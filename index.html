@@ -424,7 +424,7 @@
     // ==========================================
     const STORAGE_KEY = 'masarifi_app_v4_data';
     const MAX_SAVED_THEMES = 20;
-    const APP_VERSION = '4.0.28';
+    const APP_VERSION = '4.0.29';
 
     // التاريخ بتوقيت الجهاز نفسه (وليس غرينتش)
     const localDateStr = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -1306,6 +1306,40 @@
       } else if (!MAIN_TABS.includes(currentTab)) {
         switchTab('expenses');
       }
+    }
+
+    // ---------- زر الرجوع في أندرويد (الأزرار أو السحب من الحافة) ----------
+    // كل نافذة أو صفحة مفتوحة يقابلها مدخل في سجل المتصفح، فيرجع الزر خطوة واحدة بدل الخروج من التطبيق.
+    // للآيفون سحب خاص به، لذلك لا يعمل هذا الجزء عليه.
+    function backDepth() {
+      const modal = document.getElementById('modal-root').classList.contains('hidden') ? 0 : 1;
+      return modal + navigationStack.length - 1 + (navigationStack[0] === 'expenses' ? 0 : 1);
+    }
+    function initAndroidBack() {
+      if (!/Android/i.test(navigator.userAgent)) return;
+      let moving = false, timer = 0;
+      const at = () => (history.state && history.state.depth) || 0;
+      const sync = () => {
+        timer = 0;
+        if (moving) return;
+        const want = backDepth();
+        for (let d = at() + 1; d <= want; d++) history.pushState({ depth: d }, '');
+        // أُغلقت نافذة بزر داخل التطبيق: نحذف مدخلها حتى لا تلزم ضغطة رجوع زائدة
+        if (at() > want) { moving = true; history.go(want - at()); }
+      };
+      // مهلة قصيرة: قد تُغلق نافذة وتُفتح أخرى في اللحظة نفسها
+      const later = () => { if (!timer) timer = setTimeout(sync, 0); };
+      window.addEventListener('popstate', () => {
+        if (moving) { moving = false; later(); return; }
+        for (let i = 0; i < 9 && backDepth() > at(); i++) {
+          if (backDepth() === 1 && document.getElementById('modal-root').classList.contains('hidden') && navigationStack.length === 1) switchTab('expenses');
+          else goBack();
+        }
+        later();
+      });
+      new MutationObserver(later).observe(document.getElementById('modal-root'), { attributes: true, attributeFilter: ['class'] });
+      new MutationObserver(later).observe(document.getElementById('main-view'), { childList: true });
+      sync();
     }
 
     function openCategoryDetail(catId) {
@@ -6954,6 +6988,7 @@
     // ==========================================
     document.addEventListener('DOMContentLoaded', () => {
       initSwipeBackGesture();
+      initAndroidBack();
       initInk();
       syncDebtCategories();
       render();
