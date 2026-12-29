@@ -19,7 +19,7 @@
     function busy(){var m=document.getElementById('modal-root'),a=document.activeElement;return (m&&!m.classList.contains('hidden'))||(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName));}
     function go(){if(due&&!busy()){due=false;location.reload();}}
     sw.addEventListener('controllerchange',function(){if(had){due=true;go();}had=true;});
-    sw.register('sw.js',{updateViaCache:'none'}).then(function(r){reg=r;}).catch(function(){});
+    sw.register('sw.js',{updateViaCache:'none'}).then(function(r){reg=r;}).catch(function(e){window.swError=String(e&&e.message||e);});
     document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'){go();if(reg)reg.update().catch(function(){});}});
   });
   if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(function(){});
@@ -424,7 +424,7 @@
     // ==========================================
     const STORAGE_KEY = 'masarifi_app_v4_data';
     const MAX_SAVED_THEMES = 20;
-    const APP_VERSION = '4.0.27';
+    const APP_VERSION = '4.0.28';
 
     // التاريخ بتوقيت الجهاز نفسه (وليس غرينتش)
     const localDateStr = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -3182,6 +3182,7 @@
             <div class="font-extrabold text-base text-main">مصاريفي</div>
             <div class="text-xs font-bold text-muted mt-0.5">الإصدار ${APP_VERSION}</div>
             <button onclick="checkForUpdate(this)" class="w-full mt-3 bg-soft-box py-3 px-3 rounded-2xl text-xs font-extrabold text-main tactile-btn">فحص التحديثات</button>
+            <button onclick="checkOfflineReady(this)" class="w-full mt-2 bg-soft-box py-3 px-3 rounded-2xl text-xs font-extrabold text-main tactile-btn leading-relaxed">فحص العمل بدون إنترنت</button>
             <p class="text-xs font-bold text-sub leading-relaxed mt-2">
               مصاريفي — تتبّع مصاريف العائلة بالصوت والكتابة باللهجة العراقية مع إدارة الحسابات والسلف والأقساط والسمات المخصصة.
             </p>
@@ -5849,6 +5850,32 @@
         }
         location.reload();
       } catch (e) { label('ما اكتمل التحميل، جرّب مرة ثانية'); }
+    }
+
+    // يتأكد أن ملفات التطبيق محفوظة على الهاتف ويكمل الناقص، ويعرض رمزاً لتشخيص المشكلة
+    async function checkOfflineReady(btn) {
+      const code = { S: 0, A: 0, C: 0, F: 0, H: 0 };
+      const label = t => { btn.innerHTML = `${t}<br><span class="text-[11px] font-bold text-muted" dir="ltr">${Object.entries(code).map(([k, v]) => k + v).join(' ')} ${location.pathname}</span>`; };
+      btn.textContent = 'جارٍ الفحص…';
+      code.H = matchMedia('(display-mode: standalone)').matches || navigator.standalone ? 1 : 0; // مثبّت على الشاشة
+      if (!('serviceWorker' in navigator) || !window.caches) { label('✕ الهاتف لا يسمح بالعمل بدون إنترنت'); return; }
+      code.S = 1;
+      try {
+        const reg = await navigator.serviceWorker.getRegistration();
+        code.A = reg && reg.active ? 1 : 0;
+        code.C = navigator.serviceWorker.controller ? 1 : 0;
+        const opt = { ignoreSearch: true, ignoreVary: true }, cache = await caches.open('masarifi-v' + APP_VERSION.split('.').pop());
+        for (const f of ['index.html', 'tailwind.js', 'icons.js']) {
+          if (!await cache.match(f, opt)) {
+            const r = await fetch(f + '?fresh=' + Date.now(), { cache: 'no-store' });
+            if (!r.ok) throw new Error(f);
+            await cache.put(f, r);
+          }
+          code.F++;
+        }
+        label(!code.A ? `✕ لم يُفعَّل بعد${window.swError ? ': ' + window.swError.replace(/[<>&]/g, '') : ''}`
+          : code.C ? '✓ جاهز للعمل بدون إنترنت' : 'أغلق التطبيق تماماً، افتحه مع الإنترنت، ثم افحص مرة ثانية');
+      } catch (e) { label('✕ لم يكتمل حفظ الملفات، جرّب مع الإنترنت'); }
     }
 
     async function exportBackupJSON() {
