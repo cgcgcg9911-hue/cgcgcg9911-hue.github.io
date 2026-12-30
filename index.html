@@ -327,9 +327,9 @@
     <main id="main-view" class="scroll-area px-4 pt-3"></main>
 
     <!-- Floating Action Buttons (Expenses Tab) -->
-    <div id="floating-actions" class="absolute bottom-[82px] left-4 z-30 flex flex-col items-start gap-2.5">
-      <button onclick="openExpenseModal()" class="card-soft tactile-btn text-main font-extrabold text-sm px-6 py-3.5 rounded-full shadow-lg flex items-center gap-2">
-        <i data-lucide="plus" class="w-5 h-5 text-accent"></i>
+    <div id="floating-actions" class="absolute bottom-[82px] left-0 right-0 z-30 flex justify-center pointer-events-none">
+      <button onclick="openExpenseModal()" class="card-soft tactile-btn pointer-events-auto text-main font-extrabold text-lg px-12 py-4 rounded-full shadow-lg flex items-center gap-2.5">
+        <i data-lucide="plus" class="w-6 h-6 text-accent"></i>
         <span>إضافة</span>
       </button>
       
@@ -424,7 +424,7 @@
     // ==========================================
     const STORAGE_KEY = 'masarifi_app_v4_data';
     const MAX_SAVED_THEMES = 20;
-    const APP_VERSION = '4.0.29';
+    const APP_VERSION = '4.0.30';
 
     // التاريخ بتوقيت الجهاز نفسه (وليس غرينتش)
     const localDateStr = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -541,6 +541,7 @@
       // سجل المعاملات الموحد داخل «التحليل» (كل صرف أو تحويل أو دخل أو دين) مع إمكانية الرجوع
       activityLog: [],
       savingsGoals: [],
+      trash: [], // سلة المحذوفات: تبقى 30 يوماً
       aiReports: [] // أسئلة علّمها المستخدم بأن جوابها خطأ
     };
 
@@ -558,6 +559,8 @@
     let analyticsSubView = 'charts'; // 'charts' | 'log'
     let logFilterType = 'all'; // 'all' | 'expense' | 'transfer' | 'income' | 'debt'
     let includeExtrasInReport = false;
+    let logSearch = { text: '', cat: '', from: '', to: '' }; // بحث السجل الكامل
+    let logMonth = 'all'; // الشهر المختار في سجل التحويلات وسجل الدخل
     let draftThemeSlots = null;
 
     // لحفظ آخر معاملة مضافة لتمكين زر «رجوع» الفوري داخل نوافذ الإضافة
@@ -583,7 +586,8 @@
             : ['شخصي', 'عمل'],
           accounts: Array.isArray(parsed.accounts) ? parsed.accounts : JSON.parse(JSON.stringify(defaultAccounts)),
           transfers: Array.isArray(parsed.transfers) ? parsed.transfers : [],
-          activityLog: Array.isArray(parsed.activityLog) ? parsed.activityLog : []
+          activityLog: Array.isArray(parsed.activityLog) ? parsed.activityLog : [],
+          trash: Array.isArray(parsed.trash) ? parsed.trash : []
         };
       } catch (e) {
         return JSON.parse(JSON.stringify(defaultState));
@@ -1148,7 +1152,9 @@
 
     function adjustAccountBalance(accountId, delta) {
       if (!accountId) return;
-      const acc = state.accounts.find(a => a.id === accountId);
+      // الحساب المحذوف يبقى رصيده صحيحاً داخل السلة، حتى يرجع كما يجب
+      const acc = state.accounts.find(a => a.id === accountId) ||
+        state.trash.flatMap(t => t.parts || []).filter(p => p.coll === 'accounts').map(p => p.item).find(a => a.id === accountId);
       if (acc) {
         acc.balance = (Number(acc.balance) || 0) + Number(delta || 0);
       }
@@ -1167,47 +1173,120 @@
     // ==========================================
     // 3.5 منطق الرجوع الشامل (Undo / Revert Transaction & Restore Funds)
     // ==========================================
+    // كل حذف أو رجوع يمر من هنا: يُنقل العنصر إلى السلة مع أثره على الأرصدة، فيمكن استرجاعه كما كان
+    const TRASH_DAYS = 30;
+    const REVERTED = ' (تم الرجوع)';
+
+    // يأخذ العناصر المطابقة من قائمة، ويحفظ مكانها فيها
+    function takeOut(coll, match) {
+      const parts = [];
+      for (let i = state[coll].length - 1; i >= 0; i--) {
+        if (match(state[coll][i])) parts.unshift({ coll, index: i, item: state[coll].splice(i, 1)[0] });
+      }
+      return parts;
+    }
+
+    // moves: تغييرات الأرصدة عند الحذف [{ accountId, delta }] — logs: عمليات السجل التي تصبح «مُرتجع»
+    function moveToTrash({ kind, title, amount = null, parts = [], moves = [], logs = [], pay = null }) {
+      moves = moves.filter(m => m.accountId && m.delta);
+      moves.forEach(m => adjustAccountBalance(m.accountId, m.delta));
+      logs = logs.filter(l => !l.reverted);
+      logs.forEach(l => { l.reverted = true; l.title += REVERTED; });
+      if (!parts.length && !pay) return;
+      state.trash.unshift({
+        id: 'trash-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+        kind, title, amount, parts, moves, pay, logs: logs.map(l => l.id),
+        deletedAt: todayStr(), profile: state.profile
+      });
+    }
+
+    function trashPayment(debt, payId) {
+      const index = (debt.payments || []).findIndex(p => p.id === payId);
+      if (index === -1) return;
+      const item = debt.payments.splice(index, 1)[0];
+      const owed = debt.direction === 'owed';
+      moveToTrash({
+        kind: 'payment', title: (owed ? 'دفعة من ' : 'دفعة إلى ') + debt.person, amount: item.amount,
+        parts: takeOut('expenses', e => e.debtPayId === payId),
+        moves: [{ accountId: item.accountId, delta: owed ? -item.amount : Number(item.amount) }],
+        logs: state.activityLog.filter(l => l.payId === payId),
+        pay: { debtId: debt.id, index, item }
+      });
+    }
+
+    const debtInTrash = debtId => state.trash.some(t => t.parts.some(p => p.coll === 'debts' && p.item.id === debtId));
+
+    function trashDaysLeft(t) {
+      return TRASH_DAYS - Math.round((new Date(todayStr()) - new Date(t.deletedAt)) / 86400000);
+    }
+    function purgeTrash() {
+      const keep = state.trash.filter(t => trashDaysLeft(t) > 0);
+      if (keep.length !== state.trash.length) { state.trash = keep; saveState(); }
+    }
+
+    function restoreFromTrash(id) {
+      const t = state.trash.find(x => x.id === id);
+      if (!t) return;
+      if (t.pay) {
+        const debt = state.debts.find(d => d.id === t.pay.debtId);
+        if (!debt) {
+          showToast(debtInTrash(t.pay.debtId) ? 'استرجع الدين نفسه أولاً، ثم هذه الدفعة' : 'لا يمكن الاسترجاع: الدين حُذف نهائياً');
+          return;
+        }
+        if (Number(t.pay.item.amount) > getDebtRemaining(debt)) {
+          showToast(`المتبقي من الدين ${formatNum(getDebtRemaining(debt))} فقط، وهو أقل من هذه الدفعة`);
+          return;
+        }
+        debt.payments.splice(t.pay.index, 0, t.pay.item);
+      }
+      state.trash = state.trash.filter(x => x !== t);
+      t.parts.forEach(p => {
+        const key = x => (x && x.id) || x;
+        if (!state[p.coll].some(x => key(x) === key(p.item))) state[p.coll].splice(p.index, 0, p.item);
+      });
+      t.moves.forEach(m => adjustAccountBalance(m.accountId, -m.delta));
+      state.activityLog.forEach(l => {
+        if (!t.logs.includes(l.id)) return;
+        l.reverted = false;
+        if (l.title.endsWith(REVERTED)) l.title = l.title.slice(0, -REVERTED.length);
+      });
+      saveState();
+      render();
+      showToast('تم الاسترجاع إلى مكانه');
+    }
+
     function revertActivityById(logId) {
-      const idx = state.activityLog.findIndex(l => l.id === logId);
-      if (idx === -1) return false;
-      const item = state.activityLog[idx];
+      const item = state.activityLog.find(l => l.id === logId);
+      if (!item) return false;
       if (item.reverted) {
         showToast('تم إرجاع هذه المعاملة مسبقاً');
         return false;
       }
+      const amount = Number(item.amount) || 0;
+      const base = { kind: item.type, title: item.title, amount, logs: [item] };
+      const isRef = x => x.id === item.refId;
 
       if (item.type === 'expense') {
-        // إزالة المصروف وإعادة المبلغ إلى الحساب الذي خُصم منه
-        state.expenses = state.expenses.filter(e => e.id !== item.refId);
-        if (item.accountId) {
-          adjustAccountBalance(item.accountId, Number(item.amount) || 0);
-        }
+        moveToTrash({ ...base, parts: takeOut('expenses', isRef), moves: [{ accountId: item.accountId, delta: amount }] });
       } else if (item.type === 'transfer') {
-        // عكس التحويل: إعادة المبلغ إلى الحساب المرسل وخصمه من المستقبل
-        state.transfers = state.transfers.filter(t => t.id !== item.refId);
-        if (item.fromAccountId) adjustAccountBalance(item.fromAccountId, Number(item.amount) || 0);
-        if (item.toAccountId) adjustAccountBalance(item.toAccountId, -(Number(item.amount) || 0));
+        moveToTrash({ ...base, parts: takeOut('transfers', isRef), moves: [{ accountId: item.fromAccountId, delta: amount }, { accountId: item.toAccountId, delta: -amount }] });
       } else if (item.type === 'income') {
-        state.incomes = state.incomes.filter(i => i.id !== item.refId);
-        if (item.accountId) adjustAccountBalance(item.accountId, -(Number(item.amount) || 0));
+        moveToTrash({ ...base, parts: takeOut('incomes', isRef), moves: [{ accountId: item.accountId, delta: -amount }] });
       } else if (item.type === 'debt' && item.payId) {
-        const d = state.debts.find(x => x.id === item.refId);
-        if (d) {
-          const pay = (d.payments || []).find(x => x.id === item.payId);
-          if (pay) {
-            if (pay.accountId) adjustAccountBalance(pay.accountId, d.direction === 'owed' ? -pay.amount : pay.amount);
-            d.payments = d.payments.filter(x => x.id !== item.payId);
-            state.expenses = state.expenses.filter(x => x.debtPayId !== item.payId);
-          }
+        const debt = state.debts.find(isRef);
+        if (debt) trashPayment(debt, item.payId);
+        else if (debtInTrash(item.refId)) {
+          showToast('هذا الدين في سلة المحذوفات. استرجعه أولاً');
+          return false;
+        } else {
+          moveToTrash({ ...base, kind: 'payment', parts: takeOut('expenses', e => e.debtPayId === item.payId), moves: [{ accountId: item.accountId, delta: item.direction === 'owed' ? -amount : amount }] });
         }
-      } else if (item.type === 'debt') {
-        state.debts = state.debts.filter(d => d.id !== item.refId);
+      } else {
+        moveToTrash({ ...base, parts: item.type === 'debt' ? takeOut('debts', isRef) : [] });
       }
 
-      item.reverted = true;
-      item.title = `${item.title} (تم الرجوع)`;
       saveState();
-      showToast('↩️ تم الرجوع وإعادة الأموال إلى مكانها الصحيح');
+      showToast('↩️ تم الرجوع، والعملية في سلة المحذوفات 30 يوماً');
       return true;
     }
 
@@ -1247,7 +1326,8 @@
     // ==========================================
     const SUB_PAGES = [
       'debts', 'income', 'settings', 'theme-studio', 'category-detail',
-      'manage-categories', 'recurring-expenses', 'screen-guide', 'support', 'pdf-preview'
+      'manage-categories', 'recurring-expenses', 'screen-guide', 'support', 'pdf-preview',
+      'transfers-log', 'income-log', 'trash'
     ];
     const MAIN_TABS = ['expenses', 'analytics', 'my-money', 'budget', 'savings', 'assistant'];
 
@@ -1280,6 +1360,8 @@
       const toMain = MAIN_TABS.includes(tab);
       const kind = from === tab ? 'same' : !toMain ? 'push' : isSubPage(from) ? 'pop' : 'tab';
       navigateTo(() => {
+        if (from !== tab && (tab === 'transfers-log' || tab === 'income-log')) logMonth = 'all';
+        if (from !== tab && tab === 'analytics') logSearch = { text: '', cat: '', from: '', to: '' };
         if (tab === 'theme-studio') {
           draftThemeSlots = JSON.parse(JSON.stringify(state.activeCustomTheme.slots));
         }
@@ -1293,6 +1375,7 @@
     }
 
     function goBack() {
+      if (closeLowBalance()) return;
       const modalRoot = document.getElementById('modal-root');
       if (!modalRoot.classList.contains('hidden')) {
         closeModal();
@@ -1312,7 +1395,7 @@
     // كل نافذة أو صفحة مفتوحة يقابلها مدخل في سجل المتصفح، فيرجع الزر خطوة واحدة بدل الخروج من التطبيق.
     // للآيفون سحب خاص به، لذلك لا يعمل هذا الجزء عليه.
     function backDepth() {
-      const modal = document.getElementById('modal-root').classList.contains('hidden') ? 0 : 1;
+      const modal = document.getElementById('modal-root').classList.contains('hidden') ? 0 : document.getElementById('low-balance') ? 2 : 1;
       return modal + navigationStack.length - 1 + (navigationStack[0] === 'expenses' ? 0 : 1);
     }
     function initAndroidBack() {
@@ -1337,7 +1420,7 @@
         }
         later();
       });
-      new MutationObserver(later).observe(document.getElementById('modal-root'), { attributes: true, attributeFilter: ['class'] });
+      new MutationObserver(later).observe(document.getElementById('modal-root'), { attributes: true, attributeFilter: ['class'], childList: true });
       new MutationObserver(later).observe(document.getElementById('main-view'), { childList: true });
       sync();
     }
@@ -1521,6 +1604,9 @@
         case 'recurring-expenses': return renderRecurringView();
         case 'screen-guide': return renderScreenGuideView();
         case 'support': return renderSupportView();
+        case 'transfers-log': return renderTransfersLogView();
+        case 'income-log': return renderIncomeLogView();
+        case 'trash': return renderTrashView();
         case 'pdf-preview': return renderPdfPreviewView();
         default: return renderExpensesView();
       }
@@ -1533,7 +1619,7 @@
       applyThemeAndCustomPalette();
       updateNavigationUI();
       const main = document.getElementById('main-view');
-      const viewKey = [currentTab, state.profile, analyticsSubView, analyticsFilter, expenseFilter, logFilterType, customStartDate, customEndDate].join('|');
+      const viewKey = [currentTab, state.profile, analyticsSubView, analyticsFilter, expenseFilter, logFilterType, customStartDate, customEndDate, logMonth].join('|');
       const sameView = viewKey === lastViewKey;
       const before = sameView ? [...main.querySelectorAll('[data-count-target]')].map(el => Number(el.dataset.countTarget) || 0) : null;
       lastViewKey = viewKey;
@@ -1599,14 +1685,6 @@
             <button onclick="switchTab('debts')" title="الديون والسلف والأقساط" class="relative w-10 h-10 rounded-full card-soft tactile-btn flex items-center justify-center text-main">
               <i data-lucide="handshake" class="w-5 h-5"></i>
               ${totalOwe > 0 ? `<span class="absolute top-2 right-2 w-2.5 h-2.5 bg-[#E53935] rounded-full ring-2 ring-white"></span>` : ''}
-            </button>
-
-            <button onclick="switchTab('income')" title="الدخل" class="w-10 h-10 rounded-full card-soft tactile-btn flex items-center justify-center text-main">
-              <i data-lucide="hand-coins" class="w-5 h-5"></i>
-            </button>
-
-            <button onclick="switchTab('support')" title="الدعم" class="w-10 h-10 rounded-full card-soft tactile-btn flex items-center justify-center text-main">
-              <i data-lucide="headphones" class="w-5 h-5"></i>
             </button>
 
             <button onclick="switchTab('settings')" title="الإعدادات" class="w-10 h-10 rounded-full card-soft tactile-btn flex items-center justify-center text-main">
@@ -1785,7 +1863,7 @@
     // ---------- 5.1B قسم «أموالي» الجديد (حسابات الكاش والبطاقات + تحويل + سجل التحويلات) ----------
     function renderMyMoneyView() {
       const accounts = getProfileAccounts();
-      const transfers = getProfileTransfers();
+      const monthIncome = getProfileIncomes().filter(i => inMonth(i.date)).reduce((s, i) => s + Number(i.amount), 0);
       const totalAll = accounts.reduce((sum, a) => sum + (Number(a.balance) || 0), 0);
 
       return `
@@ -1807,6 +1885,8 @@
             <span class="text-xl font-extrabold text-sub">${state.currency}</span>
           </div>
         </section>
+
+        ${logButton("switchTab('income')", 'hand-coins', 'الدخل', `${formatNum(monthIncome)} ${state.currency} هذا الشهر`)}
 
         <!-- قائمة الحسابات (البيت، البطاقات، المحفظة...) -->
         <section class="mb-4">
@@ -1853,27 +1933,127 @@
           </button>
         </section>
 
-        <!-- سجل «آخر التحويلات» -->
-        <section class="mb-6">
-          <div class="text-xs font-extrabold text-sub mb-2.5 px-1">آخر التحويلات</div>
-          ${transfers.length === 0 ? `
-            <div class="card-soft p-6 text-center text-xs font-extrabold text-muted">لا توجد تحويلات بين الحسابات بعد</div>
-          ` : `
-            <div class="card-soft divide-y divide-[var(--border-card)]">
-              ${transfers.map(tr => `
-                <div class="p-4 flex items-center justify-between gap-3">
-                  <div class="font-extrabold text-sm text-main">
-                    ${formatNum(tr.amount)} <span class="text-xs text-sub">${state.currency}</span>
-                  </div>
-                  <div class="text-left">
-                    <div class="font-extrabold text-sm text-main">${tr.fromName} إلى ${tr.toName}</div>
-                    <div class="text-[11px] font-bold text-muted mt-0.5">${tr.date}</div>
-                  </div>
-                </div>
-              `).join('')}
+        ${logButton("switchTab('transfers-log')", 'arrow-left-right', 'سجل آخر التحويلات')}
+      `;
+    }
+
+    // زر عريض يفتح صفحة سجل
+    function logButton(action, icon, label, value = '') {
+      return `
+        <button onclick="${action}" class="w-full card-soft tactile-btn p-4 mb-4 flex items-center justify-between gap-3">
+          <span class="flex items-center gap-3">
+            <span class="w-10 h-10 rounded-2xl bg-soft-box flex items-center justify-center text-accent shrink-0"><i data-lucide="${icon}" class="w-5 h-5"></i></span>
+            <span class="font-extrabold text-sm text-main">${label}</span>
+          </span>
+          <span class="flex items-center gap-2 min-w-0">
+            ${value ? `<span class="text-xs font-extrabold text-accent">${value}</span>` : ''}
+            <i data-lucide="chevron-left" class="w-4 h-4 text-muted shrink-0"></i>
+          </span>
+        </button>`;
+    }
+
+    // ---------- السجلات المستقلة: التحويلات، مصادر الدخل، سلة المحذوفات ----------
+    const numDate = d => String(d || '').split('-').reverse().join('/');
+    const numMonth = m => m.split('-').reverse().join('/');
+
+    function subPageHeader(title) {
+      return `
+        <header class="flex items-center justify-between pt-2 pb-4">
+          <button onclick="goBack()" aria-label="رجوع" class="w-10 h-10 rounded-full card-soft tactile-btn flex items-center justify-center text-main">
+            <i data-lucide="chevron-right" class="w-5 h-5"></i>
+          </button>
+          <h1 class="text-xl font-extrabold text-main">${title}</h1>
+          <div class="w-10"></div>
+        </header>`;
+    }
+
+    // سجل بزر اختيار الشهر: الأحدث أولاً، والمجموع حسب الشهر المختار
+    function monthLogPage(title, all, row, empty) {
+      const list = all.filter(x => logMonth === 'all' || String(x.date).startsWith(logMonth))
+        .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+      const total = list.reduce((s, x) => s + Number(x.amount), 0);
+      return `
+        ${subPageHeader(title)}
+        <button onclick="openLogMonthSheet()" class="w-full tab-pill-active font-extrabold text-sm py-3 px-4 mb-3 rounded-2xl tactile-btn flex items-center justify-between">
+          <i data-lucide="calendar" class="w-4 h-4 text-accent"></i>
+          <span>${logMonth === 'all' ? 'الكل' : `شهر <span dir="ltr">${numMonth(logMonth)}</span>`}</span>
+          <i data-lucide="chevron-down" class="w-4 h-4 text-accent"></i>
+        </button>
+        <div class="flex items-center justify-between text-xs font-extrabold text-sub mb-2.5 px-1">
+          <span>العمليات: ${list.length}</span>
+          <span>المجموع: <span class="text-main">${formatNum(total)}</span> ${state.currency}</span>
+        </div>
+        ${list.length ? `<div class="card-soft divide-y divide-[var(--border-card)] mb-6">${list.map(row).join('')}</div>`
+          : `<div class="card-soft p-8 text-center text-xs font-extrabold text-muted">${empty}</div>`}
+      `;
+    }
+
+    function openLogMonthSheet() {
+      const all = currentTab === 'income-log' ? getProfileIncomes() : getProfileTransfers();
+      const months = [...new Set(all.map(x => String(x.date).slice(0, 7)))].sort().reverse();
+      const btn = (key, label) => `
+        <button onclick="logMonth = '${key}'; closeModal(); render(); document.getElementById('main-view').scrollTop = 0;" class="py-3.5 rounded-2xl text-sm font-extrabold tactile-btn ${logMonth === key ? 'tab-pill-active' : 'bg-soft-box text-main'}"><span dir="ltr">${label}</span></button>`;
+      openModal(`
+        <div class="bottom-sheet-panel w-full max-w-[430px] rounded-t-[32px] sm:rounded-[32px] p-5 max-h-[80vh] overflow-y-auto">
+          <div class="sheet-handle w-10 h-1.5 bg-[var(--border-card)] rounded-full mx-auto mb-3 cursor-grab"></div>
+          <h2 class="text-base font-extrabold text-main text-center mb-4">اختر الشهر</h2>
+          <div class="grid grid-cols-2 gap-2.5">${btn('all', 'الكل')}${months.map(m => btn(m, numMonth(m))).join('')}</div>
+        </div>`);
+    }
+
+    function renderTransfersLogView() {
+      return monthLogPage('سجل آخر التحويلات', getProfileTransfers(), tr => `
+        <div class="p-4 flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <div class="font-extrabold text-sm text-main">${tr.fromName} إلى ${tr.toName}</div>
+            <div class="text-xs font-bold text-muted mt-0.5"><span dir="ltr">${numDate(tr.date)}</span></div>
+          </div>
+          <div class="font-extrabold text-sm text-main shrink-0">${formatNum(tr.amount)} <span class="text-xs text-sub">${state.currency}</span></div>
+        </div>`, 'لا توجد تحويلات بين الحسابات');
+    }
+
+    function renderIncomeLogView() {
+      return monthLogPage('سجل مصادر الدخل', getProfileIncomes(), inc => `
+        <div class="p-3.5 flex items-center justify-between gap-2">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-11 h-11 rounded-full flex items-center justify-center text-xl bg-soft-box shrink-0">${inc.type === 'fixed' ? '💼' : '🎁'}</div>
+            <div class="min-w-0">
+              <div class="font-extrabold text-sm text-main">${inc.title}</div>
+              <div class="text-xs font-bold text-muted mt-0.5">${inc.type === 'fixed' ? 'ثابت' : 'متغير'} • <span dir="ltr">${numDate(inc.date)}</span></div>
             </div>
-          `}
-        </section>
+          </div>
+          <div class="flex items-center shrink-0">
+            <span class="font-extrabold text-sm text-accent ml-1">+${formatNum(inc.amount)}</span>
+            <button onclick="openEditIncomeModal('${inc.id}')" aria-label="تعديل المبلغ" class="w-10 h-11 flex items-center justify-center text-muted tactile-btn"><i data-lucide="pencil" class="w-4 h-4"></i></button>
+            <button onclick="deleteIncome('${inc.id}')" aria-label="حذف الدخل" class="w-10 h-11 flex items-center justify-center text-muted tactile-btn"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+          </div>
+        </div>`, 'لا يوجد دخل مسجل');
+    }
+
+    const TRASH_KINDS = {
+      expense: 'صرف', transfer: 'تحويل', income: 'دخل', debt: 'دين أو سلفة أو قسط', payment: 'دفعة',
+      account: 'حساب في أموالي', category: 'فئة', recurring: 'مصروف متكرر', goal: 'هدف ادخار', profile: 'ملف حسابات', theme: 'سمة ألوان'
+    };
+    const daysText = n => n === 1 ? 'يوم واحد' : n === 2 ? 'يومان' : n <= 10 ? `${n} أيام` : `${n} يوماً`;
+
+    function renderTrashView() {
+      return `
+        ${subPageHeader('سلة المحذوفات')}
+        <p class="text-xs font-bold text-sub leading-relaxed mb-3 px-1">كل ما تحذفه يبقى هنا 30 يوماً ثم يُحذف نهائياً. «استرجاع» يعيده إلى مكانه ويصحّح الأرصدة.</p>
+        ${state.trash.length === 0 ? `<div class="card-soft p-8 text-center text-xs font-extrabold text-muted">السلة فارغة</div>` : `
+          <div class="card-soft divide-y divide-[var(--border-card)] mb-6">
+            ${state.trash.map(t => `
+              <div class="p-4 flex items-center justify-between gap-3">
+                <div class="min-w-0">
+                  <div class="font-extrabold text-sm text-main">${t.title}</div>
+                  <div class="text-xs font-bold text-muted mt-1">${TRASH_KINDS[t.kind] || 'عملية'}${t.amount != null ? ` • ${formatNum(t.amount)} ${state.currency}` : ''}</div>
+                  <div class="text-xs font-bold text-muted mt-0.5">يُحذف نهائياً بعد ${daysText(trashDaysLeft(t))}</div>
+                </div>
+                <button onclick="restoreFromTrash('${t.id}')" class="shrink-0 tab-pill-active tactile-btn px-3.5 py-3 rounded-2xl text-xs font-extrabold flex items-center gap-1.5">
+                  <i data-lucide="rotate-ccw" class="w-4 h-4"></i><span>استرجاع</span>
+                </button>
+              </div>`).join('')}
+          </div>`}
       `;
     }
 
@@ -2060,40 +2240,7 @@
               <span>إضافة دخل</span>
             </button>
           </div>
-        ` : `
-          <div class="space-y-3">
-            <h3 class="text-xs font-extrabold text-sub px-1">سجل مصادر الدخل</h3>
-            <div class="card-soft divide-y divide-[var(--border-card)]">
-              ${incomes.sort((a,b) => new Date(b.date) - new Date(a.date)).map(inc => `
-                <div class="p-3.5 flex items-center justify-between gap-3">
-                  <div class="flex items-center gap-3">
-                    <div class="w-11 h-11 rounded-full flex items-center justify-center text-xl bg-soft-box">
-                      ${inc.type === 'fixed' ? '💼' : '🎁'}
-                    </div>
-                    <div>
-                      <div class="flex items-center gap-1.5">
-                        <span class="font-extrabold text-sm text-main">${inc.title}</span>
-                        <span class="text-[10px] px-2 py-0.5 rounded-full font-extrabold tab-pill-active">
-                          ${inc.type === 'fixed' ? 'ثابت' : 'متغير'}
-                        </span>
-                      </div>
-                      <div class="text-[11px] font-bold text-muted mt-0.5">${formatArabicDate(inc.date)}</div>
-                    </div>
-                  </div>
-                  <div class="flex items-center gap-1 shrink-0">
-                    <span class="font-extrabold text-sm text-accent ml-1.5">+${formatNum(inc.amount)}</span>
-                    <button onclick="openEditIncomeModal('${inc.id}')" aria-label="تعديل المبلغ" class="w-10 h-10 flex items-center justify-center text-muted tactile-btn">
-                      <i data-lucide="pencil" class="w-4 h-4"></i>
-                    </button>
-                    <button onclick="deleteIncome('${inc.id}')" aria-label="حذف الدخل" class="w-10 h-10 flex items-center justify-center text-muted hover:text-[#E53935] tactile-btn">
-                      <i data-lucide="trash-2" class="w-4 h-4"></i>
-                    </button>
-                  </div>
-                </div>
-              `).join('')}
-            </div>
-          </div>
-        `}
+        ` : logButton("switchTab('income-log')", 'hand-coins', 'سجل مصادر الدخل')}
       `;
     }
 
@@ -2162,8 +2309,6 @@
       }
       const maxBar = Math.max(...monthlyBars.map(b => b.value), 1);
 
-      const logs = getProfileActivityLog().filter(l => logFilterType === 'all' || l.type === logFilterType);
-
       return `
         <header class="flex items-center justify-between pt-2 pb-3">
           <button onclick="openReportBottomSheet()" class="inline-flex items-center gap-1.5 text-accent font-extrabold text-xs tab-pill-active px-3.5 py-2 rounded-full tactile-btn">
@@ -2206,53 +2351,17 @@
               `).join('')}
             </div>
 
-            ${logs.length === 0 ? `
-              <div class="card-soft p-8 text-center text-xs font-extrabold text-muted">لا توجد معاملات مسجلة في السجل</div>
-            ` : `
-              <div class="space-y-2.5">
-                ${logs.map(entry => {
-                  const badgeMap = {
-                    expense: { text: 'صرف', cls: 'bg-[#FFEBEE] text-[#D32F2F]' },
-                    transfer: { text: 'تحويل', cls: 'bg-[#E8F0FE] text-[#1A73E8]' },
-                    income: { text: 'دخل', cls: 'bg-[#E8F5E9] text-[#2E7D32]' },
-                    debt: { text: 'دين/سلفة', cls: 'bg-[#FFF3E0] text-[#E65100]' }
-                  };
-                  const b = badgeMap[entry.type] || { text: 'عملية', cls: 'bg-soft-box text-sub' };
-
-                  return `
-                    <div class="card-soft p-3.5 flex items-center justify-between gap-2.5 ${entry.reverted ? 'opacity-60' : ''}">
-                      <div class="min-w-0">
-                        <div class="flex items-center gap-1.5 flex-wrap">
-                          <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full ${b.cls}">${b.text}</span>
-                          <span class="font-extrabold text-sm text-main truncate">${entry.title}</span>
-                        </div>
-                        <div class="text-[11px] font-bold text-muted mt-1">
-                          ${entry.accountName ? `${entry.accountName} • ` : ''}${formatArabicDate(entry.date)}
-                        </div>
-                      </div>
-
-                      <div class="flex items-center gap-2 shrink-0">
-                        <div class="text-left">
-                          <div class="font-extrabold text-sm ${entry.type === 'income' ? 'text-accent' : 'text-main'}">
-                            ${formatNum(entry.amount)}
-                          </div>
-                          <div class="text-[10px] font-bold text-muted">${state.currency}</div>
-                        </div>
-
-                        ${!entry.reverted ? `
-                          <button onclick="revertActivityById('${entry.id}'); render();" title="رجوع وإعادة الأموال" class="px-2.5 py-2 rounded-xl bg-soft-box hover:bg-[#FFEBEE] text-[#D32F2F] text-xs font-extrabold tactile-btn flex items-center gap-1">
-                            <i data-lucide="undo-2" class="w-3.5 h-3.5"></i>
-                            <span>رجوع</span>
-                          </button>
-                        ` : `
-                          <span class="text-[10px] font-extrabold text-muted px-2 py-1 rounded-lg bg-soft-box">مُرتجع</span>
-                        `}
-                      </div>
-                    </div>
-                  `;
-                }).join('')}
-              </div>
-            `}
+            <input id="log-search" type="search" enterkeyhint="search" autocomplete="off" value="${logSearch.text.replace(/"/g, '&quot;')}" oninput="logSearch.text = this.value; updateLogList();"
+              placeholder="ابحث بالاسم أو المبلغ" class="w-full card-soft rounded-2xl px-4 py-3 text-base font-bold text-main mb-2 focus:outline-none" />
+            <div class="grid grid-cols-2 gap-2 mb-3">
+              <button onclick="openLogCategorySheet()" class="py-3 px-3 rounded-2xl text-xs font-extrabold tactile-btn flex items-center justify-center gap-1.5 ${logSearch.cat ? 'tab-pill-active' : 'card-soft text-main'}">
+                <i data-lucide="shapes" class="w-4 h-4"></i><span class="truncate">${logSearch.cat ? getCategory(logSearch.cat).name : 'كل الفئات'}</span>
+              </button>
+              <button onclick="openLogDateSheet()" class="py-3 px-3 rounded-2xl text-xs font-extrabold tactile-btn flex items-center justify-center gap-1.5 ${logSearch.from ? 'tab-pill-active' : 'card-soft text-main'}">
+                <i data-lucide="calendar" class="w-4 h-4"></i><span dir="${logSearch.from ? 'ltr' : 'rtl'}">${logDateLabel()}</span>
+              </button>
+            </div>
+            <div id="log-list">${logListHTML()}</div>
           </section>
         ` : `
           <!-- Period Selector -->
@@ -2353,6 +2462,141 @@
           </section>
         `}
       `;
+    }
+
+    // ---------- البحث في السجل: الاسم، المبلغ، الفئة، التاريخ ----------
+    // توحيد الحروف والأرقام حتى يجد «قهوه» و«قهوة»، و٥٠٠٠ و5,000
+    const logNorm = t => String(t || '').toLowerCase()
+      .replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[\u064B-\u0652\u0640]/g, '')
+      .replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/(\d)[,،٬](?=\d{3})/g, '$1').trim();
+
+    function logDateLabel() {
+      const { from, to } = logSearch;
+      const short = d => numDate(d).replace(/\/\d\d(\d\d)$/, '/$1');
+      return !from ? 'كل التواريخ' : from === to ? numDate(from) : `${short(from)} - ${short(to)}`;
+    }
+
+    // فئة عملية الصرف أو دفعة الدين، حتى لو كانت الآن في السلة
+    function logCategoryMap() {
+      const map = {};
+      [...state.expenses, ...state.trash.flatMap(t => t.parts.filter(p => p.coll === 'expenses').map(p => p.item))]
+        .forEach(e => { map[e.id] = e.categoryId; if (e.debtPayId) map[e.debtPayId] = e.categoryId; });
+      return map;
+    }
+
+    function searchedLogs() {
+      const cats = logCategoryMap();
+      const q = logNorm(logSearch.text);
+      const isNumber = /^\d+$/.test(q);
+      return getProfileActivityLog().filter(l => {
+        if (logFilterType !== 'all' && l.type !== logFilterType) return false;
+        const cat = cats[l.payId || l.refId];
+        if (logSearch.cat && cat !== logSearch.cat) return false;
+        if (logSearch.from && (l.date < logSearch.from || l.date > logSearch.to)) return false;
+        if (!q) return true;
+        if (isNumber && String(Math.round(l.amount)).startsWith(q)) return true;
+        const text = logNorm([l.title, l.accountName, cat ? getCategory(cat).name : '', q.includes('/') ? numDate(l.date) : ''].join(' '));
+        return q.split(/\s+/).every(w => text.includes(w));
+      });
+    }
+
+    function logListHTML() {
+      const logs = searchedLogs();
+      const filtered = logSearch.text.trim() || logSearch.cat || logSearch.from;
+      const spent = logs.filter(l => l.type === 'expense' && !l.reverted).reduce((s, l) => s + Number(l.amount), 0);
+      const badgeMap = {
+        expense: { text: 'صرف', cls: 'bg-[#FFEBEE] text-[#D32F2F]' },
+        transfer: { text: 'تحويل', cls: 'bg-[#E8F0FE] text-[#1A73E8]' },
+        income: { text: 'دخل', cls: 'bg-[#E8F5E9] text-[#2E7D32]' },
+        debt: { text: 'دين/سلفة', cls: 'bg-[#FFF3E0] text-[#E65100]' }
+      };
+      return `
+        ${filtered ? `
+          <div class="flex items-center justify-between gap-2 mb-2.5 px-1">
+            <span class="text-xs font-extrabold text-sub">النتائج: ${logs.length}${spent ? ` • مجموع الصرف ${formatNum(spent)}` : ''}</span>
+            <button onclick="logSearch = { text: '', cat: '', from: '', to: '' }; render();" class="text-xs font-extrabold text-accent py-2 px-2 tactile-btn">مسح البحث</button>
+          </div>` : ''}
+        ${logs.length === 0 ? `
+          <div class="card-soft p-8 text-center text-xs font-extrabold text-muted">${filtered ? 'لا توجد عملية بهذا البحث' : 'لا توجد معاملات مسجلة في السجل'}</div>
+        ` : `
+          <div class="space-y-2.5">
+            ${logs.map(entry => {
+              const b = badgeMap[entry.type] || { text: 'عملية', cls: 'bg-soft-box text-sub' };
+              const editable = (entry.type === 'expense' && state.expenses.some(e => e.id === entry.refId)) ? 'openEditExpense' :
+                (entry.type === 'income' && state.incomes.some(i => i.id === entry.refId)) ? 'openEditIncomeModal' : '';
+              return `
+                <div class="card-soft p-3.5 ${entry.reverted ? 'opacity-60' : ''}">
+                  <div class="flex items-start justify-between gap-2.5">
+                    <div class="min-w-0">
+                      <div class="flex items-center gap-1.5 flex-wrap">
+                        <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full ${b.cls}">${b.text}</span>
+                        <span class="font-extrabold text-sm text-main">${entry.title}</span>
+                      </div>
+                      <div class="text-xs font-bold text-muted mt-1">${entry.accountName ? `${entry.accountName} • ` : ''}<span dir="ltr">${numDate(entry.date)}</span></div>
+                    </div>
+                    <div class="text-left shrink-0">
+                      <div class="font-extrabold text-sm ${entry.type === 'income' ? 'text-accent' : 'text-main'}">${formatNum(entry.amount)}</div>
+                      <div class="text-[10px] font-bold text-muted">${state.currency}</div>
+                    </div>
+                  </div>
+                  ${entry.reverted ? `<div class="text-xs font-extrabold text-muted mt-2">مُرتجع</div>` : `
+                  <div class="flex items-center gap-2 mt-2.5">
+                    ${editable ? `
+                      <button onclick="${editable}('${entry.refId}')" class="flex-1 py-2.5 rounded-xl bg-soft-box text-main text-xs font-extrabold tactile-btn flex items-center justify-center gap-1.5">
+                        <i data-lucide="pencil" class="w-3.5 h-3.5"></i><span>تعديل</span>
+                      </button>` : ''}
+                    <button onclick="revertActivityById('${entry.id}'); render();" class="flex-1 py-2.5 rounded-xl bg-soft-box text-[#D32F2F] text-xs font-extrabold tactile-btn flex items-center justify-center gap-1.5">
+                      <i data-lucide="undo-2" class="w-3.5 h-3.5"></i><span>رجوع</span>
+                    </button>
+                  </div>`}
+                </div>`;
+            }).join('')}
+          </div>`}
+      `;
+    }
+
+    // أثناء الكتابة تتغير القائمة وحدها، فيبقى مربع البحث ولوحة المفاتيح
+    function updateLogList() {
+      document.getElementById('log-list').innerHTML = logListHTML();
+      lucide.createIcons();
+    }
+
+    function openLogCategorySheet() {
+      const btn = (id, label) => `
+        <button onclick="logSearch.cat = '${id}'; closeModal(); render();" class="px-3.5 py-3 rounded-full text-xs font-extrabold tactile-btn ${logSearch.cat === id ? 'tab-pill-active' : 'bg-soft-box text-main'}">${label}</button>`;
+      openModal(`
+        <div class="bottom-sheet-panel w-full max-w-[430px] rounded-t-[32px] sm:rounded-[32px] p-5 max-h-[80vh] overflow-y-auto">
+          <div class="sheet-handle w-10 h-1.5 bg-[var(--border-card)] rounded-full mx-auto mb-3 cursor-grab"></div>
+          <h2 class="text-base font-extrabold text-main text-center mb-4">اختر الفئة</h2>
+          <div class="flex flex-wrap gap-2">${btn('', 'كل الفئات')}${state.categories.map(c => btn(c.id, `${c.icon} ${c.name}`)).join('')}</div>
+        </div>`);
+    }
+
+    function openLogDateSheet() {
+      const field = (id, label, value) => `
+        <label class="block text-xs font-extrabold text-sub mb-1.5">${label}</label>
+        <input id="${id}" type="date" value="${value}" class="w-full bg-soft-box rounded-2xl px-4 py-3 text-base font-extrabold text-main mb-3 focus:outline-none" style="-webkit-appearance:none;appearance:none;min-width:0;min-height:48px" />`;
+      openModal(`
+        <div class="bottom-sheet-panel w-full max-w-[430px] rounded-t-[32px] sm:rounded-[32px] p-5">
+          <div class="sheet-handle w-10 h-1.5 bg-[var(--border-card)] rounded-full mx-auto mb-3 cursor-grab"></div>
+          <h2 class="text-base font-extrabold text-main text-center mb-1">البحث بالتاريخ</h2>
+          <p class="text-xs font-bold text-muted text-center mb-4">ليوم واحد، اختر الأول فقط واترك الثاني فارغاً</p>
+          ${field('log-from', 'من يوم', logSearch.from)}
+          ${field('log-to', 'إلى يوم (اختياري)', logSearch.to === logSearch.from ? '' : logSearch.to)}
+          <button onclick="applyLogDate()" class="w-full accent-action-btn font-extrabold text-sm py-3.5 rounded-2xl mt-1">بحث</button>
+          <button onclick="logSearch.from = logSearch.to = ''; closeModal(); render();" class="w-full mt-1 py-3 text-xs font-extrabold text-muted tactile-btn">كل التواريخ</button>
+        </div>`);
+    }
+
+    function applyLogDate() {
+      let from = document.getElementById('log-from').value, to = document.getElementById('log-to').value;
+      if (!from && !to) { showToast('اختر التاريخ أولاً'); return; }
+      from = from || to;
+      to = to || from;
+      logSearch.from = from < to ? from : to;
+      logSearch.to = from < to ? to : from;
+      closeModal();
+      render();
     }
 
     // ---------- 5.5 نافذة التقرير + ورقة PDF ----------
@@ -3170,6 +3414,8 @@
           </div>
         </section>
 
+        ${logButton("switchTab('trash')", 'trash-2', 'سلة المحذوفات', state.trash.length ? String(state.trash.length) : '')}
+
         <section class="mb-5">
           <div class="card-soft divide-y divide-[var(--border-card)]">
             <div onclick="openAiReports()" class="p-4 flex items-center justify-between cursor-pointer">
@@ -3514,7 +3760,8 @@
     }
 
     function deleteSavedTheme(themeId) {
-      state.savedThemes = state.savedThemes.filter(t => t.id !== themeId);
+      const th = state.savedThemes.find(t => t.id === themeId);
+      if (th) moveToTrash({ kind: 'theme', title: th.name, parts: takeOut('savedThemes', t => t === th) });
       if (state.savedThemes.length === 0) {
         state.savedThemes.push(JSON.parse(JSON.stringify(defaultActiveTheme)));
       }
@@ -3722,6 +3969,7 @@
     }
 
     function closeModal() {
+      closeLowBalance();
       const root = document.getElementById('modal-root');
       if (root.classList.contains('hidden')) return;
       const panel = root.querySelector('.bottom-sheet-panel');
@@ -3746,6 +3994,40 @@
       }
       root.classList.add('hidden');
       root.innerHTML = '';
+    }
+
+    // ---------- تنبيه الرصيد غير الكافي: طبقة فوق النافذة، فلا يضيع ما كُتب فيها ----------
+    // يرجع true إذا ظهر التنبيه، وعندها يُستدعى proceed من زر «حفظ على أي حال»
+    function askLowBalance(accId, amount, proceed) {
+      const acc = state.accounts.find(a => a.id === accId);
+      const balance = acc ? Number(acc.balance) || 0 : 0;
+      if (!acc || balance >= amount) return false;
+      const root = document.getElementById('modal-root');
+      if (document.activeElement) document.activeElement.blur();
+      closeLowBalance();
+      const box = document.createElement('div');
+      box.id = 'low-balance';
+      box.className = 'fixed inset-0 flex items-center justify-center p-6';
+      box.style.cssText = 'z-index:70;background:rgba(0,0,0,.55)';
+      box.innerHTML = `
+        <div role="alertdialog" class="w-full max-w-[360px] rounded-[28px] p-5 text-center" style="background:var(--bg-card)">
+          <h2 class="text-base font-extrabold text-main">المبلغ غير كافٍ</h2>
+          <p class="text-sm font-bold text-sub mt-2 leading-relaxed">الموجود في «${acc.name}» <span dir="ltr">${formatNum(balance)}</span>، والمطلوب ${formatNum(amount)} ${state.currency}.</p>
+          <p class="text-sm font-bold text-sub mt-1 mb-4 leading-relaxed">إذا حفظت يصبح الرصيد <span dir="ltr" class="text-[#E53935] font-extrabold">${formatNum(balance - amount)}</span></p>
+          <div class="grid grid-cols-2 gap-2.5">
+            <button data-no class="bg-soft-box text-main font-extrabold text-sm py-3.5 rounded-2xl tactile-btn">إلغاء</button>
+            <button data-yes class="accent-action-btn font-extrabold text-sm py-3.5 rounded-2xl">حفظ على أي حال</button>
+          </div>
+        </div>`;
+      box.querySelector('[data-no]').onclick = closeLowBalance;
+      box.querySelector('[data-yes]').onclick = () => { proceed(); closeLowBalance(); };
+      root.appendChild(box);
+      return true;
+    }
+    function closeLowBalance() {
+      const box = document.getElementById('low-balance');
+      if (box) box.remove();
+      return !!box;
     }
 
     // ---------- 6.0 نافذة تبديل وإدارة «حساباتك» (شخصي / عمل / حساب جديد) ----------
@@ -3823,7 +4105,7 @@
 
     function deleteProfileName(profName) {
       if (state.profilesList.length <= 1) return;
-      state.profilesList = state.profilesList.filter(p => p !== profName);
+      moveToTrash({ kind: 'profile', title: profName, parts: takeOut('profilesList', p => p === profName) });
       if (state.profile === profName) {
         state.profile = state.profilesList[0];
       }
@@ -3968,10 +4250,13 @@
       selectPaymentMethod(payMethodOf(state.accounts.find(a => a.id === accId)));
     }
 
-    function openExpenseModal(preselectedCatId = 'food') {
-      tempExpenseCat = preselectedCatId;
+    function openEditExpense(expId) { openExpenseModal(null, expId); }
+
+    function openExpenseModal(preselectedCatId = 'food', editId = '') {
+      const edit = state.expenses.find(e => e.id === editId);
+      tempExpenseCat = edit ? edit.categoryId : preselectedCatId;
       const accs = getProfileAccounts();
-      const lastAcc = getLastExpenseAccount();
+      const lastAcc = edit ? state.accounts.find(a => a.id === edit.accountId) : getLastExpenseAccount();
       tempExpenseAccountId = lastAcc ? lastAcc.id : null;
 
       openModal(`
@@ -3981,7 +4266,7 @@
             <button onclick="closeModal()" class="w-9 h-9 rounded-full bg-soft-box tactile-btn flex items-center justify-center text-sub">
               <i data-lucide="x" class="w-5 h-5"></i>
             </button>
-            <h2 class="text-lg font-extrabold text-main">مصروف جديد</h2>
+            <h2 class="text-lg font-extrabold text-main">${edit ? 'تعديل المصروف' : 'مصروف جديد'}</h2>
             <button onclick="closeModal()" class="text-xs font-extrabold text-sub bg-soft-box px-2.5 py-1.5 rounded-xl tactile-btn flex items-center gap-1">
               <i data-lucide="undo-2" class="w-3.5 h-3.5"></i>
               <span>رجوع</span>
@@ -3989,7 +4274,7 @@
           </div>
 
           <div class="bg-soft-box rounded-2xl p-4 text-center mb-2">
-            <input id="exp-amount" type="number" inputmode="numeric" placeholder="0" autofocus
+            <input id="exp-amount" type="number" inputmode="numeric" placeholder="0" ${edit ? `value="${Number(edit.amount) || 0}"` : 'autofocus'}
               class="w-full bg-transparent text-center text-4xl font-extrabold text-main focus:outline-none" />
           </div>
           <div class="flex items-center gap-2 mb-4">
@@ -4026,6 +4311,7 @@
                     ${a.name} (${a.type}) — رصيد: ${formatNum(a.balance)} ${state.currency}
                   </option>
                 `).join('')}
+                ${edit && !lastAcc ? `<option value="" selected>${edit.accountId ? 'حساب محذوف' : 'بدون حساب'}</option>` : ''}
               </select>
             </div>
           ` : ''}
@@ -4044,28 +4330,28 @@
             </div>
           </div>
 
-          <input id="exp-note" type="text" placeholder="التفاصيل (اختياري)"
+          <input id="exp-note" type="text" value="${edit ? String(edit.note || '').replace(/"/g, '&quot;') : ''}" placeholder="التفاصيل (اختياري)"
             class="w-full bg-soft-box rounded-2xl px-4 py-3 text-xs font-bold text-main mb-3 focus:outline-none" />
 
           <div class="flex items-center justify-between py-2 px-1 mb-2">
             <span class="text-xs font-extrabold text-main">التاريخ</span>
-            <input id="exp-date" type="date" value="${todayStr()}" class="text-xs font-extrabold tab-pill-active px-3 py-1.5 rounded-xl focus:outline-none" />
+            <input id="exp-date" type="date" value="${edit ? edit.date : todayStr()}" class="text-xs font-extrabold tab-pill-active px-3 py-1.5 rounded-xl focus:outline-none" />
           </div>
 
-          <label class="flex items-center justify-between py-2 px-1 mb-4 cursor-pointer">
+          ${edit ? '' : `<label class="flex items-center justify-between py-2 px-1 mb-4 cursor-pointer">
             <div>
               <div class="text-xs font-extrabold text-main">يتكرر كل شهر</div>
               <div class="text-[10px] font-bold text-muted">ينحفظ ضمن المصاريف المتكررة تلقائياً</div>
             </div>
             <input id="exp-recurring" type="checkbox" class="w-5 h-5 accent-[#4CAF50]" />
-          </label>
+          </label>`}
 
-          <button onclick="saveNewExpense()" class="w-full accent-action-btn font-extrabold text-sm py-3.5 rounded-2xl shadow-md">
-            احفظ المصروف
+          <button onclick="${edit ? `saveExpenseEdit('${edit.id}')` : 'saveNewExpense()'}" class="w-full accent-action-btn font-extrabold text-sm py-3.5 rounded-2xl shadow-md">
+            ${edit ? 'حفظ التعديل' : 'احفظ المصروف'}
           </button>
         </div>
       `);
-      selectPaymentMethod(payMethodOf(lastAcc));
+      selectPaymentMethod(edit ? edit.paymentMethod || 'كاش' : payMethodOf(lastAcc));
     }
 
     function selectExpenseCat(catId) {
@@ -4089,7 +4375,42 @@
         : 'py-2.5 rounded-2xl text-xs font-extrabold border tactile-btn card-soft text-main flex items-center justify-center gap-1.5';
     }
 
-    function saveNewExpense() {
+    // يعدّل المصروف، ويعيد المبلغ القديم لحسابه ثم يخصم الجديد، ويحدّث سطره في السجل
+    function saveExpenseEdit(id, force) {
+      const exp = state.expenses.find(e => e.id === id);
+      const amount = Number(document.getElementById('exp-amount').value);
+      if (!exp) return;
+      if (!amount || amount <= 0) { showToast('أدخل مبلغاً صحيحاً'); return; }
+      const sel = document.getElementById('exp-account-select');
+      const old = { accountId: exp.accountId, amount: Number(exp.amount) || 0 };
+      const accId = (sel && sel.value) || old.accountId || null;
+      const acc = state.accounts.find(a => a.id === accId);
+      // المطلوب من الحساب فوق ما سبق خصمه منه
+      const extra = accId === old.accountId ? amount - old.amount : amount;
+      if (!force && extra > 0 && askLowBalance(accId, extra, () => saveExpenseEdit(id, true))) return;
+
+      adjustAccountBalance(old.accountId, old.amount);
+      adjustAccountBalance(accId, -amount);
+      exp.amount = amount;
+      exp.categoryId = tempExpenseCat;
+      exp.paymentMethod = tempExpensePay;
+      exp.accountId = accId;
+      if (acc) exp.accountName = `${acc.name} (${acc.type})`;
+      exp.note = document.getElementById('exp-note').value.trim();
+      exp.date = document.getElementById('exp-date').value || exp.date;
+      state.activityLog.forEach(l => {
+        if (l.type !== 'expense' || l.refId !== id || l.reverted) return;
+        const name = getCategory(exp.categoryId).name;
+        l.title = l.title.endsWith(' (متكرر)') ? `${exp.note || name} (متكرر)` : `${name}${exp.note ? ` — ${exp.note}` : ''}`;
+        Object.assign(l, { amount, accountId: accId, accountName: exp.accountName, date: exp.date });
+      });
+      saveState();
+      closeModal();
+      render();
+      showToast('تم تعديل المصروف');
+    }
+
+    function saveNewExpense(force) {
       const amount = Number(document.getElementById('exp-amount').value);
       if (!amount || amount <= 0) {
         showToast('أدخل مبلغاً صحيحاً');
@@ -4101,6 +4422,7 @@
       const accSelect = document.getElementById('exp-account-select');
       const chosenAccId = accSelect ? accSelect.value : tempExpenseAccountId;
       const chosenAcc = state.accounts.find(a => a.id === chosenAccId);
+      if (!force && askLowBalance(chosenAccId, amount, () => saveNewExpense(true))) return;
 
       const expId = 'exp-' + Date.now();
       const catObj = getCategory(tempExpenseCat);
@@ -4269,9 +4591,11 @@
     }
 
     function deleteMyAccount(accId) {
-      state.accounts = state.accounts.filter(a => a.id !== accId);
+      const acc = state.accounts.find(a => a.id === accId);
+      if (!acc) return;
+      moveToTrash({ kind: 'account', title: acc.name, amount: acc.balance, parts: takeOut('accounts', a => a === acc) });
       saveState();
-      showToast('تم حذف الحساب');
+      showToast('تم نقل الحساب إلى سلة المحذوفات');
       render();
     }
 
@@ -4325,7 +4649,7 @@
       `);
     }
 
-    function executeAccountTransfer() {
+    function executeAccountTransfer(force) {
       const fromId = document.getElementById('tr-from-select').value;
       const toId = document.getElementById('tr-to-select').value;
       const amount = Number(document.getElementById('tr-amount-input').value);
@@ -4342,6 +4666,7 @@
       const fromAcc = state.accounts.find(a => a.id === fromId);
       const toAcc = state.accounts.find(a => a.id === toId);
       if (!fromAcc || !toAcc) return;
+      if (!force && askLowBalance(fromId, amount, () => executeAccountTransfer(true))) return;
 
       fromAcc.balance = (Number(fromAcc.balance) || 0) - amount;
       toAcc.balance = (Number(toAcc.balance) || 0) + amount;
@@ -4414,7 +4739,7 @@
       `);
     }
 
-    function processSmartExpenseText() {
+    function processSmartExpenseText(force) {
       const raw = document.getElementById('voice-text-input').value.trim();
       if (!raw) {
         showToast('اكتب وصف المصروف والمبلغ أولاً');
@@ -4449,6 +4774,7 @@
       const paymentMethod = raw.includes('بطاقة') || raw.includes('ماستر') || raw.includes('كي') ? 'بطاقة' : payMethodOf(defaultAcc);
       const expId = 'exp-' + Date.now();
       const catObj = getCategory(detectedCat);
+      if (!force && defaultAcc && askLowBalance(defaultAcc.id, amount, () => processSmartExpenseText(true))) return;
 
       state.expenses.unshift({
         id: expId,
@@ -4930,7 +5256,7 @@
       openSplitMixedSheet();
     }
 
-    function saveDebtPayment(debtId) {
+    function saveDebtPayment(debtId, force) {
       const debt = state.debts.find(d => d.id === debtId);
       const amount = Number(document.getElementById('pay-amount').value);
       const note = document.getElementById('pay-note').value.trim();
@@ -4946,6 +5272,7 @@
       }
       const accEl = document.getElementById('pay-account');
       const accId = accEl ? accEl.value : '';
+      if (!force && debt.direction !== 'owed' && askLowBalance(accId, amount, () => saveDebtPayment(debtId, true))) return;
       debt.payments.unshift({ id: 'pay-' + Date.now(), amount, date, note, accountId: accId || null });
       if (accId) adjustAccountBalance(accId, debt.direction === 'owed' ? amount : -amount);
       const payId = debt.payments[0].id;
@@ -4986,21 +5313,22 @@
 
     function deleteDebtPayment(debtId, payId) {
       const debt = state.debts.find(d => d.id === debtId);
-      const pay = debt.payments.find(p => p.id === payId);
-      if (pay && pay.accountId) adjustAccountBalance(pay.accountId, debt.direction === 'owed' ? -pay.amount : pay.amount);
-      debt.payments = debt.payments.filter(p => p.id !== payId);
-      state.expenses = state.expenses.filter(x => x.debtPayId !== payId);
-      state.activityLog.forEach(l => { if (l.payId === payId && !l.reverted) { l.reverted = true; l.title += ' (تم الرجوع)'; } });
+      trashPayment(debt, payId);
       saveState();
       openDebtActionSheet(debtId);
       render();
     }
 
     function deleteDebt(debtId) {
-      state.debts = state.debts.filter(d => d.id !== debtId);
+      const debt = state.debts.find(d => d.id === debtId);
+      if (!debt) return;
+      moveToTrash({
+        kind: 'debt', title: debt.person, amount: debt.totalAmount, parts: takeOut('debts', d => d === debt),
+        logs: state.activityLog.filter(l => l.type === 'debt' && l.refId === debtId && !l.payId)
+      });
       saveState();
       closeModal();
-      showToast('تم الحذف');
+      showToast('تم نقله إلى سلة المحذوفات');
       render();
     }
 
@@ -5170,10 +5498,34 @@
     }
 
     function deleteIncome(id) {
-      state.incomes = state.incomes.filter(i => i.id !== id);
+      const inc = state.incomes.find(i => i.id === id);
+      if (!inc) return;
+      const acc = state.accounts.find(a => a.id === inc.accountId);
+      openModal(`
+        <div class="bottom-sheet-panel w-full max-w-[430px] rounded-t-[32px] sm:rounded-[32px] p-5 text-center">
+          <div class="sheet-handle w-10 h-1.5 bg-[var(--border-card)] rounded-full mx-auto mb-3 cursor-grab"></div>
+          <h2 class="text-base font-extrabold text-main">حذف هذا الدخل؟</h2>
+          <p class="text-sm font-bold text-main mt-2">${inc.title} — ${formatNum(inc.amount)} ${state.currency}</p>
+          <p class="text-xs font-bold text-sub mt-1 mb-4 leading-relaxed">${acc ? `سيُخصم المبلغ من رصيد «${acc.name}».` : 'هذا الدخل غير مرتبط بحساب، فلن يتغير أي رصيد.'} ويمكنك استرجاعه من سلة المحذوفات خلال 30 يوماً.</p>
+          <div class="grid grid-cols-2 gap-2.5">
+            <button onclick="closeModal()" class="bg-soft-box text-main font-extrabold text-sm py-3.5 rounded-2xl tactile-btn">إلغاء</button>
+            <button onclick="confirmDeleteIncome('${inc.id}')" class="bg-[#E53935] text-white font-extrabold text-sm py-3.5 rounded-2xl tactile-btn">حذف</button>
+          </div>
+        </div>`);
+    }
+
+    function confirmDeleteIncome(id) {
+      const inc = state.incomes.find(i => i.id === id);
+      if (!inc) return;
+      moveToTrash({
+        kind: 'income', title: inc.title, amount: Number(inc.amount), parts: takeOut('incomes', i => i === inc),
+        moves: [{ accountId: inc.accountId, delta: -Number(inc.amount) }],
+        logs: state.activityLog.filter(l => l.type === 'income' && l.refId === id)
+      });
       saveState();
-      showToast('تم حذف الدخل');
+      closeModal();
       render();
+      showToast('تم نقل الدخل إلى سلة المحذوفات');
     }
 
     // ---------- 6.5 نوافذ الميزانية والمدخرات والفئات (مع مكتبة الرموز المصنفة و +000) ----------
@@ -5340,9 +5692,11 @@
 
     function deleteCategory(catId) {
       if (state.categories.length <= 1) return;
-      state.categories = state.categories.filter(c => c.id !== catId);
+      const cat = state.categories.find(c => c.id === catId);
+      if (!cat) return;
+      moveToTrash({ kind: 'category', title: `${cat.icon} ${cat.name}`, parts: takeOut('categories', c => c === cat) });
       saveState();
-      showToast('تم حذف الفئة');
+      showToast('تم نقل الفئة إلى سلة المحذوفات');
       render();
     }
 
@@ -5425,10 +5779,11 @@
       `);
     }
 
-    function saveRecurringNow(recId, accId) {
+    function saveRecurringNow(recId, accId, force) {
       const rec = state.recurringTemplates.find(r => r.id === recId);
       if (!rec) return;
       const acc = state.accounts.find(a => a.id === accId);
+      if (!force && askLowBalance(accId, Number(rec.amount) || 0, () => saveRecurringNow(recId, accId, true))) return;
       const amount = Number(rec.amount) || 0, expId = 'exp-' + Date.now(), logId = 'log-' + Date.now();
       const accountName = acc ? `${acc.name} (${acc.type})` : 'بدون حساب';
       state.expenses.unshift({
@@ -5449,8 +5804,11 @@
     }
 
     function deleteRecurring(recId) {
-      state.recurringTemplates = state.recurringTemplates.filter(r => r.id !== recId);
+      const rec = state.recurringTemplates.find(r => r.id === recId);
+      if (!rec) return;
+      moveToTrash({ kind: 'recurring', title: rec.title, amount: Number(rec.amount), parts: takeOut('recurringTemplates', r => r === rec) });
       saveState();
+      showToast('تم نقله إلى سلة المحذوفات');
       render();
     }
 
@@ -5536,9 +5894,11 @@
     }
 
     function deleteGoal(goalId) {
-      state.savingsGoals = state.savingsGoals.filter(g => g.id !== goalId);
+      const goal = state.savingsGoals.find(g => g.id === goalId);
+      if (!goal) return;
+      moveToTrash({ kind: 'goal', title: goal.title, amount: Number(goal.savedAmount) || 0, parts: takeOut('savingsGoals', g => g === goal) });
       saveState();
-      showToast('تم حذف الهدف');
+      showToast('تم نقل الهدف إلى سلة المحذوفات');
       render();
     }
 
@@ -6990,6 +7350,7 @@
       initSwipeBackGesture();
       initAndroidBack();
       initInk();
+      purgeTrash();
       syncDebtCategories();
       render();
       // استرجاع تلقائي إذا فُقدت بيانات localStorage وبقيت نسخة IndexedDB
