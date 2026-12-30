@@ -424,7 +424,7 @@
     // ==========================================
     const STORAGE_KEY = 'masarifi_app_v4_data';
     const MAX_SAVED_THEMES = 20;
-    const APP_VERSION = '4.0.30';
+    const APP_VERSION = '4.0.31';
 
     // التاريخ بتوقيت الجهاز نفسه (وليس غرينتش)
     const localDateStr = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -541,6 +541,11 @@
       // سجل المعاملات الموحد داخل «التحليل» (كل صرف أو تحويل أو دخل أو دين) مع إمكانية الرجوع
       activityLog: [],
       savingsGoals: [],
+      dueAskLater: '', // يوم تأجيل تذكير الدفعات
+      lastBackup: '', // آخر يوم صُدّرت فيه نسخة احتياطية
+      backupAskLater: '',
+      salaryPlans: {}, // {'2027-01': { salary, debts, save, spend }}
+      yearSeen: '', // آخر سنة شوهد ملخصها
       trash: [], // سلة المحذوفات: تبقى 30 يوماً
       aiReports: [] // أسئلة علّمها المستخدم بأن جوابها خطأ
     };
@@ -1037,10 +1042,12 @@
     function saveMonthStart(key, min) {
       const v = document.getElementById('month-start-date').value;
       if (!v || v < min || v > todayStr()) { showToast(`اختر يوماً بين ${dayLabel(min)} واليوم`); return; }
+      const isNew = key !== currentMonth().key;
       state.monthStarts = { ...(state.monthStarts || {}), [key]: v };
       saveState();
       closeModal();
       render();
+      if (isNew && currentMonth().key === key) openSummary('month', monthKeyAdd(key, -1), true);
       showToast(`الشهر يبدأ من ${dayLabel(v)}`);
     }
     function cancelMonthStart(key) {
@@ -1327,7 +1334,7 @@
     const SUB_PAGES = [
       'debts', 'income', 'settings', 'theme-studio', 'category-detail',
       'manage-categories', 'recurring-expenses', 'screen-guide', 'support', 'pdf-preview',
-      'transfers-log', 'income-log', 'trash'
+      'transfers-log', 'income-log', 'trash', 'settled-debts', 'debt-schedule'
     ];
     const MAIN_TABS = ['expenses', 'analytics', 'my-money', 'budget', 'savings', 'assistant'];
 
@@ -1607,6 +1614,8 @@
         case 'transfers-log': return renderTransfersLogView();
         case 'income-log': return renderIncomeLogView();
         case 'trash': return renderTrashView();
+        case 'settled-debts': return renderSettledDebtsView();
+        case 'debt-schedule': return renderDebtScheduleView();
         case 'pdf-preview': return renderPdfPreviewView();
         default: return renderExpensesView();
       }
@@ -1693,7 +1702,7 @@
           </div>
         </header>
 
-        ${monthAskCard()}
+        ${homeCards()}
         <!-- Primary Summary Card (Bold Numbers) -->
         <section class="card-soft p-5 mb-3.5">
           ${state.moneyMode === 'balance' ? `
@@ -2057,9 +2066,429 @@
       `;
     }
 
+    // ---------- خطة كل دين: الدفعة القادمة ومتى ينتهي ----------
+    const lastPaymentDate = d => (d.payments || []).reduce((m, p) => String(p.date) > m ? String(p.date) : m, '');
+    function dayInMonth(key, day) {
+      const [y, m] = key.split('-').map(Number);
+      return `${key}-${String(Math.min(day, new Date(y, m, 0).getDate())).padStart(2, '0')}`;
+    }
+
+    // once: مبلغ واحد في موعده — est: الدفعة الشهرية مقدّرة من الدفعات السابقة لأن المالك لم يكتبها
+    // يرجع null إذا لم يُعرف موعد ولا دفعة
+    function debtPlan(debt) {
+      const rem = getDebtRemaining(debt);
+      if (rem <= 0) return null;
+      const pays = (debt.payments || []).filter(p => Number(p.amount) > 0);
+      let monthly = Number(debt.installmentAmount) || 0, est = false;
+      if (!monthly && debt.kind === 'installment') monthly = Math.ceil(debt.totalAmount / Math.max(1, debt.installmentsCount || 1));
+      if (!monthly && pays.length >= 2 && !(debt.dueDate && (debt.kind || 'debt') === 'debt')) {
+        monthly = pays.map(p => Number(p.amount)).sort((a, b) => a - b)[Math.floor(pays.length / 2)];
+        est = true;
+      }
+      if (!monthly) return debt.dueDate ? { once: true, next: debt.dueDate, amount: rem, est: false } : null;
+
+      // الدفعة تغطي أقرب موعد لها، سواء دُفعت قبله أو بعده حتى 15 يوماً
+      const last = pays.filter(p => Number(p.amount) >= monthly / 2).reduce((m, p) => String(p.date) > m ? String(p.date) : m, '');
+      const anchor = debt.dueDate || last || addDays(todayStr(), 30);
+      let next = anchor;
+      if (last) {
+        const day = isoDate(anchor).getDate();
+        let key = last.slice(0, 7);
+        while ((next = dayInMonth(key, day)) <= addDays(last, 15)) key = monthKeyAdd(key, 1);
+        if (debt.dueDate > next) next = debt.dueDate;
+      }
+      return { once: false, next, amount: Math.min(rem, monthly), monthly, est, day: isoDate(anchor).getDate() };
+    }
+
+    // كل الدفعات الباقية بتواريخها
+    function debtEvents(debt) {
+      const plan = debtPlan(debt);
+      if (!plan) return [];
+      if (plan.once) return [{ date: plan.next, amount: plan.amount, debt }];
+      const out = [];
+      let rem = getDebtRemaining(debt), date = plan.next;
+      while (rem > 0 && out.length < 600) {
+        out.push({ date, amount: Math.min(rem, plan.monthly), debt, est: plan.est });
+        rem -= plan.monthly;
+        date = dayInMonth(monthKeyAdd(date.slice(0, 7), 1), plan.day);
+      }
+      return out;
+    }
+
+    function debtFreedomCard(list) {
+      if (!list.length) return '';
+      const total = list.reduce((s, d) => s + Number(d.totalAmount), 0), paid = list.reduce((s, d) => s + getDebtPaid(d), 0);
+      const pct = total ? Math.min(100, Math.floor(paid / total * 100)) : 0;
+      const ends = list.map(d => debtEvents(d)).filter(e => e.length).map(e => e[e.length - 1].date).sort();
+      const end = ends[ends.length - 1], unknown = list.length - ends.length;
+      const endKey = end && (end.slice(0, 7) < todayStr().slice(0, 7) ? todayStr().slice(0, 7) : end.slice(0, 7));
+      return `
+        <section class="card-soft p-4 mb-5">
+          <div class="flex items-center justify-between gap-3 mb-2">
+            <span class="text-sm font-extrabold text-main">${end ? `بهذا المعدل تنتهي ديونك في <span dir="ltr" class="text-accent">${numMonth(endKey)}</span>` : 'موعد انتهاء ديونك غير معروف بعد'}</span>
+            <span class="text-sm font-extrabold text-sub">${pct}%</span>
+          </div>
+          <div class="w-full h-2.5 bg-soft-box rounded-full overflow-hidden"><div class="progress-bar-fill h-full rounded-full bg-[#4CAF50]" style="width:${pct}%"></div></div>
+          <div class="text-xs font-bold text-muted mt-2 leading-relaxed">سددت ${formatNum(paid)} من ${formatNum(total)} ${state.currency}${unknown ? `<br>${unknown === 1 ? 'دين واحد غير محسوب' : unknown === 2 ? 'دينان غير محسوبين' : `${unknown} ديون غير محسوبة`} في الموعد. اضغط عليه ثم «عدّله» واكتب الدفعة الشهرية أو موعد السداد.` : ''}</div>
+          <button onclick="switchTab('debt-schedule')" class="w-full mt-3 bg-soft-box tactile-btn py-3 rounded-2xl text-xs font-extrabold text-main flex items-center justify-center gap-1.5"><i data-lucide="calendar-days" class="w-4 h-4 text-accent"></i><span>جدول الأشهر القادمة</span></button>
+        </section>`;
+    }
+
+    // الأشهر الستة القادمة. المتأخر يُضاف إلى الشهر الحالي
+    function debtMonths() {
+      const now = todayStr().slice(0, 7);
+      const events = getProfileDebts().filter(d => d.direction === 'owe').flatMap(debtEvents)
+        .map(e => ({ ...e, late: e.date < todayStr(), key: e.date.slice(0, 7) < now ? now : e.date.slice(0, 7) }));
+      return [...Array(6)].map((_, i) => {
+        const key = monthKeyAdd(now, i), items = events.filter(e => e.key === key).sort((a, b) => a.date.localeCompare(b.date));
+        return { key, items, total: items.reduce((s, e) => s + e.amount, 0) };
+      });
+    }
+
+    function renderDebtScheduleView() {
+      const months = debtMonths(), max = Math.max(1, ...months.map(m => m.total));
+      const first = months.findIndex(m => m.total > 0);
+      const ease = first < 0 ? null : months.slice(first + 1).find((m, i) => m.total < months[first + i].total && months.slice(first + 1 + i).every(x => x.total <= m.total));
+      const before = ease && months[months.indexOf(ease) - 1];
+      const unknown = getProfileDebts().filter(d => d.direction === 'owe' && getDebtRemaining(d) > 0 && !debtPlan(d));
+      return `
+        ${subPageHeader('جدول الأشهر القادمة')}
+        ${ease ? `<section class="tab-pill-active rounded-2xl p-4 mb-4 text-sm font-extrabold leading-relaxed">يخف الحمل عليك في <span dir="ltr">${numMonth(ease.key)}</span>: من ${formatNum(before.total)} إلى ${formatNum(ease.total)} ${state.currency}</section>` : ''}
+        <div class="space-y-2.5 mb-4">
+          ${months.map(m => `
+            <section class="card-soft p-4">
+              <div class="flex items-center justify-between mb-2">
+                <span class="font-extrabold text-sm text-main">شهر <span dir="ltr">${numMonth(m.key)}</span></span>
+                <span class="font-extrabold text-sm ${m.total ? 'text-main' : 'text-accent'}">${m.total ? `${formatNum(m.total)} ${state.currency}` : 'لا توجد دفعات'}</span>
+              </div>
+              <div class="w-full h-2 bg-soft-box rounded-full overflow-hidden"><div class="progress-bar-fill h-full rounded-full bg-[#4CAF50]" style="width:${Math.round(m.total / max * 100)}%"></div></div>
+              ${m.items.map(e => `
+                <div class="flex items-center justify-between gap-3 mt-2.5 text-xs font-bold">
+                  <span class="text-sub min-w-0">${e.debt.person} • <span dir="ltr">${numDate(e.date)}</span>${e.late ? ' <span class="text-[#E53935] font-extrabold">متأخرة</span>' : ''}${e.est ? ' <span class="text-muted">(تقديري)</span>' : ''}</span>
+                  <span class="text-main font-extrabold shrink-0">${formatNum(e.amount)}</span>
+                </div>`).join('')}
+            </section>`).join('')}
+        </div>
+        ${months.some(m => m.items.some(e => e.est)) ? '<p class="text-xs font-bold text-muted leading-relaxed px-1 mb-3">«تقديري»: حسبته من دفعاتك السابقة. لرقم دقيق، عدّل الدين واكتب الدفعة الشهرية.</p>' : ''}
+        ${unknown.length ? `<p class="text-xs font-bold text-muted leading-relaxed px-1 mb-6">غير موجود في الجدول لأنه بلا دفعة شهرية ولا موعد: ${unknown.map(d => d.person).join('، ')}.</p>` : ''}
+      `;
+    }
+
+    function renderSettledDebtsView() {
+      const list = getProfileDebts().filter(d => getDebtRemaining(d) <= 0)
+        .sort((a, b) => lastPaymentDate(b).localeCompare(lastPaymentDate(a)));
+      return `
+        ${subPageHeader('سجل المسدد')}
+        ${list.length ? ['owe', 'owed'].map(dir => {
+          const part = list.filter(d => (d.direction === 'owed') === (dir === 'owed'));
+          return part.length ? `
+            <div class="mb-5">
+              <div class="flex items-center justify-between text-xs font-extrabold text-sub mb-2 px-1"><span>${dir === 'owe' ? 'سددته' : 'استلمته'} (${part.length})</span><span>${formatNum(part.reduce((s, d) => s + Number(d.totalAmount), 0))} ${state.currency}</span></div>
+              <div class="space-y-2.5">${part.map(d => renderDebtCard(d)).join('')}</div>
+            </div>` : '';
+        }).join('') : '<div class="card-soft p-8 text-center text-xs font-extrabold text-muted leading-relaxed">ما تسدده بالكامل ينتقل إلى هنا مع كل دفعاته</div>'}
+      `;
+    }
+
+    // ---------- بطاقات التنبيه في الصفحة الرئيسية ----------
+    const DUE_DAYS = 3;
+    function dueSoon() {
+      return getProfileDebts().filter(d => d.dueDate).map(debt => ({ debt, plan: debtPlan(debt) }))
+        .filter(x => x.plan && daysBetween(todayStr(), x.plan.next) <= DUE_DAYS)
+        .sort((a, b) => a.plan.next.localeCompare(b.plan.next));
+    }
+    function dueCard() {
+      const list = state.dueAskLater === todayStr() ? [] : dueSoon();
+      if (!list.length) return '';
+      const when = d => { const n = daysBetween(todayStr(), d); return n > 1 ? `بعد ${daysText(n).replace('يومان', 'يومين')}` : n === 1 ? 'غداً' : n === 0 ? 'اليوم' : `متأخرة ${daysText(-n).replace('يومان', 'يومين')}`; };
+      return `
+        <section class="card-soft p-4 mb-3.5">
+          <div class="flex items-center justify-between mb-1">
+            <span class="text-sm font-extrabold text-main">🔔 دفعات قريبة</span>
+            <button onclick="state.dueAskLater = todayStr(); saveState(); render(); showToast('سأذكّرك غداً');" class="text-xs font-extrabold text-muted py-2 px-2 tactile-btn">ذكّرني غداً</button>
+          </div>
+          ${list.map(({ debt, plan }) => `
+            <div class="flex items-center justify-between gap-3 py-2">
+              <div class="min-w-0">
+                <div class="text-sm font-extrabold text-main">${debt.person}</div>
+                <div class="text-xs font-bold ${plan.next < todayStr() ? 'text-[#E53935]' : 'text-sub'} mt-0.5">${debt.direction === 'owed' ? 'إلك ' : ''}${formatNum(plan.amount)} ${state.currency} • ${when(plan.next)}</div>
+              </div>
+              <button onclick="openRecordPaymentModal('${debt.id}', ${plan.amount})" class="shrink-0 accent-action-btn px-4 py-3 rounded-2xl text-xs font-extrabold">${debt.direction === 'owed' ? 'استلمت' : 'سدّد'}</button>
+            </div>`).join('')}
+        </section>`;
+    }
+
+    function markBackupDone() {
+      state.lastBackup = todayStr();
+      saveState();
+      if (currentTab === 'expenses') render();
+    }
+    function backupCard() {
+      if (state.expenses.length < 5 || state.backupAskLater === todayStr()) return '';
+      if (state.lastBackup && daysBetween(state.lastBackup, todayStr()) < 7) return '';
+      return `
+        <section class="card-soft p-4 mb-3.5">
+          <div class="text-sm font-extrabold text-main">💾 احفظ نسخة من بياناتك</div>
+          <div class="text-xs font-bold text-sub mt-1 mb-3 leading-relaxed">${state.lastBackup ? `آخر نسخة كانت قبل ${daysText(daysBetween(state.lastBackup, todayStr()))}.` : 'بياناتك موجودة على هذا الهاتف فقط.'} إذا ضاع الهاتف تسترجعها من النسخة.</div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <button onclick="exportBackupJSON()" class="accent-action-btn py-3 rounded-2xl text-xs font-extrabold">احفظ نسخة الآن</button>
+            <button onclick="state.backupAskLater = todayStr(); saveState(); render();" class="bg-soft-box text-main tactile-btn py-3 rounded-2xl text-xs font-extrabold">ذكّرني غداً</button>
+          </div>
+        </section>`;
+    }
+
+    // ملخص السنة الماضية يظهر في كانون الثاني حتى يُفتح
+    function yearCard() {
+      const y = String(new Date().getFullYear() - 1);
+      if (new Date().getMonth() !== 0 || state.yearSeen === y || !getProfileExpenses().some(e => String(e.date).startsWith(y))) return '';
+      return `
+        <button onclick="openSummary('year', '${y}')" class="w-full tab-pill-active tactile-btn rounded-2xl p-4 mb-3.5 flex items-center justify-between">
+          <span class="text-sm font-extrabold">🎉 ملخص سنتك ${y} جاهز</span><i data-lucide="chevron-left" class="w-5 h-5"></i>
+        </button>`;
+    }
+    // تنبيه النسخة ينتظر حتى لا تتزاحم البطاقات
+    function homeCards() {
+      const main = monthAskCard() + dueCard();
+      return main + yearCard() + (main ? '' : backupCard());
+    }
+
+    // ---------- كشف حساب الشخص: صورة تُرسل بالواتساب ----------
+    let statementFile = null;
+    function openStatement(debtId) {
+      const debt = state.debts.find(d => d.id === debtId);
+      if (!debt) return;
+      const pays = [...(debt.payments || [])].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+      const W = 1080, pad = 72, rowH = 84, headH = 620, H = headH + Math.max(1, pays.length) * rowH + 130;
+      const cv = document.createElement('canvas');
+      cv.width = W; cv.height = H;
+      const c = cv.getContext('2d');
+      const font = (size, weight = 700) => { c.font = `${weight} ${size}px Cairo, system-ui, sans-serif`; };
+      const text = (t, x, y, align, color) => { c.fillStyle = color; c.textAlign = align; c.fillText(t, x, y); };
+      const line = y => { c.fillStyle = '#E3EAE0'; c.fillRect(pad, y, W - pad * 2, 2); };
+      const money = n => `${formatNum(n)} ${state.currency}`;
+      c.direction = 'rtl';
+      c.fillStyle = '#FFFFFF'; c.fillRect(0, 0, W, H);
+      c.fillStyle = '#2E7D32'; c.fillRect(0, 0, W, 16);
+      font(38); text('كشف حساب', W - pad, 100, 'right', '#5B6B5C');
+      let size = 68;
+      do { font(size, 800); size -= 4; } while (c.measureText(debt.person).width > W - pad * 2 && size > 28);
+      text(debt.person, W - pad, 190, 'right', '#17231A');
+      font(34); text(`بتاريخ ${numDate(todayStr())}`, pad, 100, 'left', '#5B6B5C');
+      [['المبلغ الأصلي', debt.totalAmount, '#17231A'], ['المسدد', getDebtPaid(debt), '#2E7D32'], ['الباقي', getDebtRemaining(debt), getDebtRemaining(debt) ? '#C62828' : '#2E7D32']].forEach(([label, val, color], i) => {
+        const y = 290 + i * 84;
+        font(38); text(label, W - pad, y, 'right', '#5B6B5C');
+        font(i === 2 ? 54 : 44, 800); text(money(val), pad, y, 'left', color);
+        line(y + 30);
+      });
+      font(38, 800); text(`الدفعات (${pays.length})`, W - pad, 580, 'right', '#17231A');
+      font(36);
+      if (!pays.length) text('لا توجد دفعات بعد', W / 2, headH + 50, 'center', '#5B6B5C');
+      pays.forEach((p, i) => {
+        const y = headH + i * rowH + 50;
+        text(`${i + 1}.  ${numDate(p.date)}`, W - pad, y, 'right', '#17231A');
+        text(money(p.amount), pad, y, 'left', '#17231A');
+        line(y + 28);
+      });
+      font(28); text('من تطبيق مصاريفي', W / 2, H - 44, 'center', '#8A978B');
+
+      statementFile = null;
+      // تُجهّز الصورة قبل الضغط، لأن الآيفون يرفض المشاركة إذا تأخرت عن اللمسة
+      cv.toBlob(b => { if (b) statementFile = new File([b], 'kashf-hisab.png', { type: 'image/png' }); }, 'image/png');
+      openModal(`
+        <div class="bottom-sheet-panel w-full max-w-[430px] rounded-t-[32px] sm:rounded-[32px] p-5 max-h-[90vh] overflow-y-auto">
+          <div class="sheet-handle w-10 h-1.5 bg-[var(--border-card)] rounded-full mx-auto mb-3 cursor-grab"></div>
+          <h2 class="text-base font-extrabold text-main text-center mb-3">كشف حساب</h2>
+          <img src="${cv.toDataURL('image/png')}" alt="كشف حساب ${debt.person.replace(/"/g, '&quot;')}" class="w-full rounded-2xl mb-4" style="border:1px solid var(--border-card)" />
+          <button onclick="shareStatement()" class="w-full accent-action-btn font-extrabold text-sm py-3.5 rounded-2xl">إرسال الصورة</button>
+          <button onclick="openDebtActionSheet('${debt.id}')" class="w-full mt-1 py-3 text-xs font-extrabold text-muted tactile-btn">رجوع</button>
+        </div>`);
+    }
+    async function shareStatement() {
+      const file = statementFile;
+      if (!file) { showToast('الصورة تُجهّز، اضغط مرة ثانية'); return; }
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        try { await navigator.share({ files: [file] }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+      }
+      const a = document.createElement('a'), url = URL.createObjectURL(file);
+      a.href = url;
+      a.download = file.name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      showToast('بدأ تنزيل الصورة');
+    }
+
+    // ---------- ملخص الشهر والسنة: شاشات متتابعة ----------
+    function summaryData(kind, key) {
+      const prevKey = kind === 'month' ? monthKeyAdd(key, -1) : String(key - 1);
+      const range = k => kind === 'month' ? monthRange(k) : { from: `${k}-01-01`, to: `${k}-12-31` };
+      const pick = (list, r) => list.filter(x => { const d = String(x.date).slice(0, 10); return d >= r.from && d <= r.to; });
+      const sum = list => list.reduce((s, x) => s + Number(x.amount), 0);
+      const group = (list, f) => Object.entries(list.reduce((o, x) => { const k = f(x); o[k] = (o[k] || 0) + Number(x.amount); return o; }, {})).sort((a, b) => b[1] - a[1]);
+      const r = range(key), exps = pick(getProfileExpenses(), r), incs = pick(getProfileIncomes(), r);
+      const debtPaid = getProfileDebts().filter(d => d.direction === 'owe').flatMap(d => pick(d.payments || [], r));
+      const end = r.to < todayStr() ? r.to : todayStr();
+      const firstDay = exps.reduce((m, e) => String(e.date) < m ? String(e.date) : m, end);
+      return {
+        range: r, count: exps.length, spent: sum(exps), income: sum(incs), prev: sum(pick(getProfileExpenses(), range(prevKey))),
+        running: r.to >= todayStr(), cats: group(exps, e => e.categoryId), days: group(exps, e => String(e.date).slice(0, 10)),
+        months: kind === 'year' ? group(exps, e => String(e.date).slice(0, 7)) : [],
+        debtPaid: sum(debtPaid), debtCount: debtPaid.length,
+        // المعدل اليومي من أول مصروف في السنة، حتى لا تُحسب أشهر ما قبل استعمال التطبيق
+        daily: sum(exps) / Math.max(1, daysBetween(kind === 'month' ? r.from : firstDay, end) + 1)
+      };
+    }
+
+    let summaryView = null; // { kind, key, page, salary }
+    function openSummary(kind, key, salary = false) {
+      summaryView = { kind, key: String(key), page: 0, salary };
+      if (kind === 'year') { state.yearSeen = String(key); saveState(); render(); }
+      showSummaryPage(0);
+    }
+
+    function summaryPages(kind, key) {
+      const d = summaryData(kind, key), cur = state.currency;
+      const big = (n, cls = 'text-main') => `<div class="text-4xl font-extrabold ${cls} my-2">${formatNum(n)} <span class="text-lg text-sub">${cur}</span></div>`;
+      const small = t => `<p class="text-sm font-bold text-sub leading-relaxed">${t}</p>`;
+      const page = (emoji, label, body) => `<div class="text-5xl mb-4">${emoji}</div><div class="text-sm font-extrabold text-sub">${label}</div>${body}`;
+      const span = kind === 'month' ? 'هذا الشهر' : 'هذه السنة', prevSpan = kind === 'month' ? 'الشهر السابق' : 'السنة السابقة';
+      if (!d.count) return [page('🌱', 'المصروف', small('لا توجد مصاريف مسجلة في هذه الفترة.'))];
+      const diff = d.spent - d.prev, net = d.income - d.spent;
+      const pages = [page('🧾', d.running ? 'صرفت حتى الآن' : 'صرفت', big(d.spent) + small(`في ${d.count} عملية، بمعدل ${formatNum(d.daily)} ${cur} يومياً.`) +
+        (d.prev && !d.running ? `<p class="text-sm font-extrabold mt-3 ${diff > 0 ? 'text-[#E53935]' : 'text-accent'}">${diff === 0 ? `مثل ${prevSpan} تماماً` : `${diff > 0 ? 'أكثر' : 'أقل'} من ${prevSpan} بـ ${formatNum(Math.abs(diff))}`}</p>` : ''))];
+      const top = getCategory(d.cats[0][0]);
+      pages.push(page(top.icon, 'أكثر فئة صرفت عليها', `<div class="text-2xl font-extrabold text-main mt-1">${top.name}</div>${big(d.cats[0][1], 'text-accent')}${small(`${Math.round(d.cats[0][1] / d.spent * 100)}% من صرفك ${span}`)}
+        ${d.cats.length > 1 ? `<div class="mt-4 space-y-2">${d.cats.slice(1, 4).map(([id, n]) => `<div class="flex items-center justify-between bg-soft-box rounded-2xl px-4 py-3 text-sm font-extrabold text-main"><span>${getCategory(id).icon} ${getCategory(id).name}</span><span>${formatNum(n)}</span></div>`).join('')}</div>` : ''}`));
+      pages.push(page('📅', 'أغلى يوم', `<div class="text-2xl font-extrabold text-main mt-1" dir="ltr">${numDate(d.days[0][0])}</div>${big(d.days[0][1])}${d.months.length > 1 ? small(`أكثر شهر صرفاً: <span dir="ltr">${numMonth(d.months[0][0])}</span> (${formatNum(d.months[0][1])})<br>أقل شهر صرفاً: <span dir="ltr">${numMonth(d.months[d.months.length - 1][0])}</span> (${formatNum(d.months[d.months.length - 1][1])})`) : ''}`));
+      const left = getProfileDebts().filter(x => x.direction === 'owe').reduce((s, x) => s + getDebtRemaining(x), 0);
+      if (d.debtCount || left) pages.push(page('🤝', 'سددت من ديونك وأقساطك', big(d.debtPaid, 'text-accent') + small(`${d.debtCount ? `في ${d.debtCount === 1 ? 'دفعة واحدة' : d.debtCount === 2 ? 'دفعتين' : `${d.debtCount} دفعات`}. ` : ''}${left ? `الباقي عليك الآن ${formatNum(left)} ${cur}.` : 'لم يبقَ عليك شيء.'}`)));
+      pages.push(page(net >= 0 ? '💰' : '⚠️', !d.income ? 'الدخل' : net >= 0 ? 'ادخرت من دخلك' : 'صرفت أكثر من دخلك بـ', !d.income ? small(`لم تسجل دخلاً ${span}، فلا يمكن حساب ما ادخرته.`) :
+        big(Math.abs(net), net >= 0 ? 'text-accent' : 'text-[#E53935]') + small(`الدخل ${formatNum(d.income)} والصرف ${formatNum(d.spent)}${net > 0 ? `، أي ادخرت ${Math.round(net / d.income * 100)}%` : ''}.`)));
+      return pages;
+    }
+
+    function showSummaryPage(page) {
+      const v = summaryView, pages = summaryPages(v.kind, v.key), last = page >= pages.length - 1;
+      v.page = page;
+      openModal(`
+        <div class="bottom-sheet-panel w-full max-w-[430px] rounded-t-[32px] sm:rounded-[32px] p-5 flex flex-col" style="height:min(80vh, 640px)">
+          <div class="flex gap-1.5 mb-4">${pages.map((_, i) => `<span class="flex-1 h-1.5 rounded-full" style="background:${i <= page ? '#4CAF50' : 'var(--bg-soft)'}"></span>`).join('')}</div>
+          <div class="flex items-center justify-between">
+            <div class="w-11"></div>
+            <h2 class="text-base font-extrabold text-main">ملخص ${v.kind === 'month' ? 'شهر' : 'سنة'} <span dir="ltr">${v.kind === 'month' ? numMonth(v.key) : v.key}</span></h2>
+            <button onclick="closeModal()" aria-label="إغلاق" class="w-11 h-11 rounded-full bg-soft-box tactile-btn flex items-center justify-center text-sub"><i data-lucide="x" class="w-5 h-5"></i></button>
+          </div>
+          <div id="summary-body" class="flex-1 overflow-y-auto flex flex-col justify-center text-center py-3">${pages[page]}</div>
+          <div class="grid ${page ? 'grid-cols-2' : 'grid-cols-1'} gap-2.5">
+            ${page ? `<button onclick="showSummaryPage(${page - 1})" class="bg-soft-box text-main tactile-btn py-3.5 rounded-2xl text-sm font-extrabold">السابق</button>` : ''}
+            <button onclick="${!last ? `showSummaryPage(${page + 1})` : v.salary ? 'openSalarySplit()' : 'closeModal()'}" class="accent-action-btn py-3.5 rounded-2xl text-sm font-extrabold">${!last ? 'التالي' : v.salary ? 'قسّم راتبك' : 'تم'}</button>
+          </div>
+        </div>`);
+      if (!motionOff()) document.getElementById('summary-body').animate([{ opacity: 0, transform: 'translateX(-16px)' }, { opacity: 1, transform: 'none' }], { duration: MOTION.item, easing: 'ease-out' });
+    }
+
+    function openSummaryPicker() {
+      const dates = getProfileExpenses().map(e => String(e.date).slice(0, 10)), cur = currentMonth().key;
+      const months = [...Array(12)].map((_, i) => monthKeyAdd(cur, -i)).filter(k => { const r = monthRange(k); return dates.some(d => d >= r.from && d <= r.to); });
+      const years = [...new Set(dates.map(d => d.slice(0, 4)))].sort().reverse();
+      const btn = (kind, key, label) => `<button onclick="openSummary('${kind}', '${key}')" class="bg-soft-box tactile-btn py-3.5 rounded-2xl text-sm font-extrabold text-main"><span dir="ltr">${label}</span></button>`;
+      openModal(`
+        <div class="bottom-sheet-panel w-full max-w-[430px] rounded-t-[32px] sm:rounded-[32px] p-5 max-h-[80vh] overflow-y-auto">
+          <div class="sheet-handle w-10 h-1.5 bg-[var(--border-card)] rounded-full mx-auto mb-3 cursor-grab"></div>
+          <h2 class="text-base font-extrabold text-main text-center mb-4">اختر الملخص</h2>
+          ${!months.length && !years.length ? '<p class="text-sm font-bold text-muted text-center py-6">لا توجد مصاريف بعد</p>' : `
+          <div class="text-xs font-extrabold text-sub mb-2">الشهر</div>
+          <div class="grid grid-cols-3 gap-2.5 mb-4">${months.map(k => btn('month', k, numMonth(k))).join('')}</div>
+          <div class="text-xs font-extrabold text-sub mb-2">السنة</div>
+          <div class="grid grid-cols-3 gap-2.5">${years.map(y => btn('year', y, y)).join('')}</div>`}
+        </div>`);
+    }
+
+    // ---------- تقسيم الراتب ----------
+    // يشمل ما تأخر وما يحل قبل بداية الشهر القادم
+    function debtsDueThisMonth() {
+      const to = addDays(expectedStart(monthKeyAdd(currentMonth().key, 1)), -1);
+      return getProfileDebts().filter(d => d.direction === 'owe').flatMap(debtEvents).filter(e => e.date <= to).reduce((s, e) => s + e.amount, 0);
+    }
+    const isSalaryIncome = i => aiNorm(i.title).includes('راتب');
+
+    function openSalarySplit() {
+      const key = currentMonth().key, plan = (state.salaryPlans || {})[key];
+      const salaries = getProfileIncomes().filter(isSalaryIncome).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+      const inThis = salaries.filter(i => inMonth(i.date)).reduce((s, i) => s + Number(i.amount), 0);
+      const salary = plan ? plan.salary : inThis || (salaries[0] ? Number(salaries[0].amount) : 0);
+      const debts = plan ? plan.debts : debtsDueThisMonth();
+      const save = plan ? plan.save : Math.max(0, Math.min(Math.round(salary * 0.1 / 1000) * 1000, salary - debts));
+      const field = (id, label, hint, value) => `
+        <label class="block mb-3">
+          <span class="block text-sm font-extrabold text-main">${label}</span>
+          <span class="block text-xs font-bold text-muted mt-0.5 mb-1.5">${hint}</span>
+          <input id="${id}" type="number" inputmode="numeric" value="${value || ''}" placeholder="0" oninput="syncSalarySplit()" class="w-full bg-soft-box rounded-2xl px-4 py-3 text-lg font-extrabold text-main focus:outline-none" />
+        </label>`;
+      openModal(`
+        <div class="bottom-sheet-panel w-full max-w-[430px] rounded-t-[32px] sm:rounded-[32px] p-5 max-h-[90vh] overflow-y-auto">
+          <div class="sheet-handle w-10 h-1.5 bg-[var(--border-card)] rounded-full mx-auto mb-3 cursor-grab"></div>
+          <h2 class="text-base font-extrabold text-main text-center mb-4">قسّم راتبك</h2>
+          ${field('split-salary', 'الراتب', inThis && !plan ? 'من الدخل المسجل هذا الشهر' : 'عدّله إذا تغيّر', salary)}
+          ${field('split-debts', 'الأقساط والديون', plan ? 'ما خصصته لهذا الشهر' : 'ما يحل موعده قبل الراتب القادم', debts)}
+          ${field('split-save', 'الادخار', plan ? 'ما خصصته لهذا الشهر' : 'اقتراح: 10% من الراتب', save)}
+          <div id="split-result" class="tab-pill-active rounded-2xl p-4 mb-3 text-center"></div>
+          <p class="text-xs font-bold text-muted leading-relaxed mb-4">عند الحفظ تصبح ميزانيتك الشهرية = المصروف + الأقساط، لأن الأقساط تُحسب ضمن صرف الشهر. لا يتغير أي رصيد.</p>
+          <button id="split-save-btn" onclick="saveSalarySplit()" class="w-full accent-action-btn font-extrabold text-sm py-3.5 rounded-2xl">حفظ التقسيم</button>
+          <button onclick="closeModal()" class="w-full mt-1 py-3 text-xs font-extrabold text-muted tactile-btn">ليس الآن</button>
+        </div>`);
+      syncSalarySplit();
+    }
+    function readSalarySplit() {
+      const n = id => Math.max(0, Number(document.getElementById(id).value) || 0);
+      const salary = n('split-salary'), debts = n('split-debts'), save = n('split-save');
+      return { salary, debts, save, spend: salary - debts - save };
+    }
+    function syncSalarySplit() {
+      const p = readSalarySplit(), next = expectedStart(monthKeyAdd(currentMonth().key, 1)), days = Math.max(1, daysBetween(todayStr(), next));
+      document.getElementById('split-result').innerHTML = p.spend < 0
+        ? `<span class="text-sm font-extrabold text-[#E53935]">المجموع أكبر من الراتب بـ ${formatNum(-p.spend)} ${state.currency}</span>`
+        : `<div class="text-xs font-extrabold">يبقى للمصروف</div><div class="text-2xl font-extrabold mt-0.5">${formatNum(p.spend)} ${state.currency}</div><div class="text-xs font-bold mt-0.5">نحو ${formatNum(p.spend / days)} يومياً حتى الراتب القادم</div>`;
+      const bad = p.salary <= 0 || p.spend < 0, btn = document.getElementById('split-save-btn');
+      btn.disabled = bad;
+      btn.style.opacity = bad ? 0.45 : 1;
+    }
+    function saveSalarySplit() {
+      const p = readSalarySplit();
+      if (p.salary <= 0 || p.spend < 0) return;
+      state.salaryPlans = { ...(state.salaryPlans || {}), [currentMonth().key]: p };
+      if (p.spend + p.debts > 0) state.monthlyBudget = p.spend + p.debts;
+      saveState();
+      closeModal();
+      render();
+      showToast(`تم الحفظ، وميزانيتك الآن ${formatNum(state.monthlyBudget)}`);
+    }
+
+    function salaryPlanCard() {
+      const p = (state.salaryPlans || {})[currentMonth().key];
+      if (!p) return logButton('openSalarySplit()', 'pie-chart', 'قسّم راتبك');
+      const exps = getProfileExpenses().filter(e => inMonth(e.date)), sum = f => exps.filter(f).reduce((s, e) => s + Number(e.amount), 0);
+      const row = (label, used, total) => `
+        <div class="mt-3">
+          <div class="flex items-center justify-between text-xs font-extrabold text-sub mb-1.5"><span>${label}</span><span class="${used > total ? 'text-[#E53935]' : 'text-main'}">${formatNum(used)} من ${formatNum(total)}</span></div>
+          <div class="w-full h-2 bg-soft-box rounded-full overflow-hidden"><div class="progress-bar-fill h-full rounded-full ${used > total ? 'bg-[#E53935]' : 'bg-[#4CAF50]'}" style="width:${total ? Math.min(100, Math.round(used / total * 100)) : used ? 100 : 0}%"></div></div>
+        </div>`;
+      return `
+        <section class="card-soft p-4 mb-4">
+          <div class="flex items-center justify-between">
+            <span class="text-sm font-extrabold text-main">خطة راتبك هذا الشهر</span>
+            <button onclick="openSalarySplit()" class="tab-pill-active tactile-btn px-3.5 py-2.5 rounded-xl text-xs font-extrabold">تعديل</button>
+          </div>
+          ${row('الأقساط والديون', sum(e => e.debtPayId), p.debts)}
+          ${row('المصروف', sum(e => !e.debtPayId), p.spend)}
+          <div class="flex items-center justify-between text-xs font-extrabold text-sub mt-3"><span>الادخار المخطط</span><span class="text-accent">${formatNum(p.save)} ${state.currency}</span></div>
+        </section>`;
+    }
+
     // ---------- 5.2 شاشة الديون والسلف والأقساط ----------
     function renderDebtsView() {
-      const debts = getProfileDebts();
+      const all = getProfileDebts();
+      const debts = all.filter(d => getDebtRemaining(d) > 0);
+      const settledCount = all.length - debts.length;
       const oweList = debts.filter(d => d.direction === 'owe');
       const owedList = debts.filter(d => d.direction === 'owed');
 
@@ -2086,6 +2515,7 @@
           </div>
         </section>
 
+        ${debtFreedomCard(oweList)}
         ${debts.length === 0 ? `
           <div class="text-center py-14 px-4">
             <div class="w-20 h-20 rounded-full tab-pill-active mx-auto flex items-center justify-center text-4xl mb-4">🤝</div>
@@ -2108,6 +2538,7 @@
             </div>
           ` : ''}
         `}
+        ${logButton("switchTab('settled-debts')", 'check-circle-2', 'سجل المسدد', settledCount ? String(settledCount) : '')}
       `;
     }
 
@@ -2127,7 +2558,7 @@
       const remInst = kind === 'installment' ? getRemainingInstallmentsCount(debt) : 0;
 
       return `
-        <div onclick="openDebtActionSheet('${debt.id}')" class="card-soft tactile-btn p-4 flex items-center justify-between gap-3 cursor-pointer ${isSettled ? 'opacity-65' : ''}">
+        <div onclick="openDebtActionSheet('${debt.id}')" class="card-soft tactile-btn p-4 flex items-center justify-between gap-3 cursor-pointer">
           <div class="flex items-center gap-3 min-w-0">
             <div class="w-11 h-11 rounded-full flex items-center justify-center shrink-0 ${isOwe ? 'bg-[#FFEBEE] text-[#E53935]' : 'bg-[#E8F5E9] text-[#2E7D32]'}">
               <i data-lucide="${kind === 'installment' ? 'calendar-check' : kind === 'advance' ? 'wallet-cards' : (isOwe ? 'arrow-up-right' : 'arrow-down-left')}" class="w-5 h-5"></i>
@@ -2149,12 +2580,13 @@
                 </div>
               ` : ''}
 
-              ${debt.dueDate ? `<div class="text-[10px] font-bold text-muted mt-0.5">موعد السداد: ${debt.dueDate}</div>` : ''}
+              ${isSettled ? `<div class="text-xs font-bold text-muted mt-0.5">آخر دفعة: <span dir="ltr">${numDate(lastPaymentDate(debt)) || '—'}</span></div>`
+                : debt.dueDate ? `<div class="text-xs font-bold text-muted mt-0.5">${debtPlan(debt).once ? 'موعد السداد' : 'الدفعة القادمة'}: <span dir="ltr">${numDate(debtPlan(debt).next)}</span></div>` : ''}
             </div>
           </div>
 
           <div class="text-left shrink-0">
-            <div class="font-extrabold text-base ${isOwe ? 'text-[#E53935]' : 'text-accent'}">${formatNum(remaining)}</div>
+            <div class="font-extrabold text-base ${isOwe && !isSettled ? 'text-[#E53935]' : 'text-accent'}">${formatNum(isSettled ? debt.totalAmount : remaining)}</div>
             <div class="text-[10px] font-extrabold text-muted">${state.currency}</div>
           </div>
         </div>
@@ -2240,7 +2672,7 @@
               <span>إضافة دخل</span>
             </button>
           </div>
-        ` : logButton("switchTab('income-log')", 'hand-coins', 'سجل مصادر الدخل')}
+        ` : salaryPlanCard() + logButton("switchTab('income-log')", 'hand-coins', 'سجل مصادر الدخل')}
       `;
     }
 
@@ -2373,6 +2805,8 @@
             </button>
 
           </div>
+
+          ${logButton('openSummaryPicker()', 'calendar-check', 'ملخص الشهر والسنة')}
 
           <!-- Donut Chart Card -->
           <section class="mb-4">
@@ -4926,26 +5360,27 @@
           <input id="debt-person" type="text" value="${existing ? existing.person : ''}" placeholder="${tempDebtKind === 'advance' ? 'عنوان السلفة أو الشخص (مثلاً: سلفة مع أحمد)' : tempDebtKind === 'installment' ? 'عنوان القسط أو الجهة' : 'اسم الشخص'}"
             class="w-full bg-soft-box rounded-2xl px-4 py-3 text-xs font-extrabold text-main mb-2.5 focus:outline-none" />
 
-          <div id="installment-fields" class="${tempDebtKind === 'installment' ? '' : 'hidden'} bg-soft-box rounded-2xl p-3 mb-2.5 space-y-2.5">
+          <div class="bg-soft-box rounded-2xl p-3 mb-2.5 space-y-2.5">
             <div class="grid grid-cols-2 gap-2.5">
               <div>
-                <label class="block text-[10px] font-extrabold text-sub mb-1">قيمة القسط الدوري</label>
+                <label class="block text-xs font-extrabold text-sub mb-1">الدفعة الشهرية</label>
                 <input id="debt-inst-amount" type="number" value="${existing ? (existing.installmentAmount || '') : ''}" placeholder="مثال: 150000"
                   class="w-full card-soft rounded-xl px-3 py-2 text-xs font-extrabold text-main focus:outline-none" />
               </div>
-              <div>
-                <label class="block text-[10px] font-extrabold text-sub mb-1">عدد الأقساط الكلي</label>
+              <div id="installment-fields" class="${tempDebtKind === 'installment' ? '' : 'hidden'}">
+                <label class="block text-xs font-extrabold text-sub mb-1">عدد الأقساط الكلي</label>
                 <input id="debt-inst-count" type="number" min="1" max="120" value="${existing ? (existing.installmentsCount || 4) : 4}"
                   class="w-full card-soft rounded-xl px-3 py-2 text-xs font-extrabold text-main focus:outline-none" />
               </div>
             </div>
+            <p class="text-xs font-bold text-muted leading-relaxed">للدين والسلفة: اتركها فارغة إذا لم تكن هناك دفعات شهرية.</p>
           </div>
 
           <input id="debt-note" type="text" value="${existing ? (existing.note || '') : ''}" placeholder="ملاحظة (اختياري)"
             class="w-full bg-soft-box rounded-2xl px-4 py-3 text-xs font-bold text-main mb-3 focus:outline-none" />
 
-          <div class="flex items-center justify-between py-2 px-1 mb-4">
-            <span class="text-xs font-extrabold text-main">موعد السداد</span>
+          <div class="flex items-center justify-between gap-3 py-2 px-1 mb-4">
+            <span><span class="block text-xs font-extrabold text-main">موعد السداد</span><span class="block text-xs font-bold text-muted mt-0.5">للدفعات الشهرية: موعد الدفعة القادمة</span></span>
             <input id="debt-due" type="date" value="${existing ? (existing.dueDate || '') : ''}" class="text-xs font-extrabold tab-pill-active px-3 py-1.5 rounded-xl focus:outline-none" />
           </div>
 
@@ -4989,7 +5424,7 @@
       const rawInstAmt = Number(document.getElementById('debt-inst-amount')?.value) || 0;
       const installmentAmount = tempDebtKind === 'installment'
         ? (rawInstAmt > 0 ? rawInstAmt : Math.ceil(totalAmount / installmentsCount))
-        : 0;
+        : rawInstAmt;
 
       if (!totalAmount || totalAmount <= 0 || !person) {
         showToast('أدخل المبلغ والعنوان أو اسم الشخص');
@@ -5056,7 +5491,7 @@
       const remaining = getDebtRemaining(debt);
       const kind = debt.kind || 'debt';
       const instAmt = debt.installmentAmount || Math.ceil(debt.totalAmount / Math.max(1, debt.installmentsCount || 1));
-      const suggestedPayment = kind === 'installment' ? Math.min(remaining, instAmt) : remaining;
+      const suggestedPayment = kind === 'installment' ? Math.min(remaining, instAmt) : Math.min(remaining, Number(debt.installmentAmount) || remaining);
 
       openModal(`
         <div class="bottom-sheet-panel w-full max-w-[430px] rounded-t-[32px] sm:rounded-[32px] p-5 max-h-[88vh] overflow-y-auto">
@@ -5088,6 +5523,10 @@
                 <i data-lucide="check-circle-2" class="w-5 h-5 text-accent"></i>
               </button>
             ` : ''}
+            <button onclick="openStatement('${debt.id}')" class="w-full py-3 px-3 rounded-2xl hover:bg-soft-box tactile-btn flex items-center justify-between text-sm font-extrabold text-main">
+              <span>كشف حساب (صورة للإرسال)</span>
+              <i data-lucide="share" class="w-5 h-5 text-sub"></i>
+            </button>
             <button onclick="openDebtFormModal('${debt.id}')" class="w-full py-3 px-3 rounded-2xl hover:bg-soft-box tactile-btn flex items-center justify-between text-sm font-extrabold text-main">
               <span>عدّله</span>
               <i data-lucide="pencil" class="w-5 h-5 text-sub"></i>
@@ -5299,8 +5738,9 @@
         direction: debt.direction
       });
       saveState();
-      showToast('تم تسجيل الدفعة');
-      openDebtActionSheet(debtId);
+      const done = getDebtRemaining(debt) === 0;
+      showToast(done ? '🎉 تسدد بالكامل، وانتقل إلى سجل المسدد' : 'تم تسجيل الدفعة');
+      if (done) closeModal(); else openDebtActionSheet(debtId);
       render();
     }
 
@@ -6283,6 +6723,7 @@
         if (file) {
           try {
             await navigator.share({ files: [file] });
+            markBackupDone();
             showToast('تمت مشاركة النسخة، تأكد من حفظها');
             return;
           } catch (e) {
@@ -6298,6 +6739,7 @@
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 60000);
+      markBackupDone();
       showToast('بدأ تنزيل النسخة، تأكد من وجودها في الملفات');
     }
 
