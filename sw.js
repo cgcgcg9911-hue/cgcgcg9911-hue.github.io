@@ -1,4 +1,4 @@
-const V='masarifi-v31';
+const V='masarifi-v32';
 const CORE=['index.html','tailwind.js','icons.js'];
 const EXTRA=['manifest.webmanifest','icon-180.png','icon-192.png','icon-512.png','favicon-32.png'];
 const FONT=['fonts.googleapis.com','fonts.gstatic.com'];

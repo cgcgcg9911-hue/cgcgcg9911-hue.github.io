@@ -424,7 +424,7 @@
     // ==========================================
     const STORAGE_KEY = 'masarifi_app_v4_data';
     const MAX_SAVED_THEMES = 20;
-    const APP_VERSION = '4.0.31';
+    const APP_VERSION = '4.0.32';
 
     // التاريخ بتوقيت الجهاز نفسه (وليس غرينتش)
     const localDateStr = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -546,6 +546,10 @@
       backupAskLater: '',
       salaryPlans: {}, // {'2027-01': { salary, debts, save, spend }}
       yearSeen: '', // آخر سنة شوهد ملخصها
+      hideAmounts: false, // زر العين
+      wordCats: {}, // فئة كل كلمة تعلّمها من اختيار المالك
+      wishes: [], // { id, title, price, askAt, status: waiting|dropped|bought, profile }
+      specialBudgets: [], // سفرة أو مناسبة: { id, title, amount, startedAt, closedAt, profile }
       trash: [], // سلة المحذوفات: تبقى 30 يوماً
       aiReports: [] // أسئلة علّمها المستخدم بأن جوابها خطأ
     };
@@ -564,6 +568,7 @@
     let analyticsSubView = 'charts'; // 'charts' | 'log'
     let logFilterType = 'all'; // 'all' | 'expense' | 'transfer' | 'income' | 'debt'
     let includeExtrasInReport = false;
+    let includeListInReport = false;
     let logSearch = { text: '', cat: '', from: '', to: '' }; // بحث السجل الكامل
     let logMonth = 'all'; // الشهر المختار في سجل التحويلات وسجل الدخل
     let draftThemeSlots = null;
@@ -733,7 +738,14 @@
     // ==========================================
     // 3. دوال مساعدة، فلترة 10 فترات، والحسابات
     // ==========================================
+    // showAmounts: الصور والملفات التي تُرسل تكتب المبالغ دائماً
+    let showAmounts = false;
+    function withAmounts(fn) {
+      showAmounts = true;
+      try { return fn(); } finally { showAmounts = false; }
+    }
     function formatNum(num) {
+      if (state.hideAmounts && !showAmounts) return '••••';
       return Math.round(Number(num) || 0).toLocaleString('en-US');
     }
 
@@ -1228,6 +1240,7 @@
     }
     function purgeTrash() {
       const keep = state.trash.filter(t => trashDaysLeft(t) > 0);
+      state.trash.filter(t => !keep.includes(t)).flatMap(t => t.parts || []).filter(p => p.item && p.item.receipt).forEach(p => receiptSet(p.item.id, null));
       if (keep.length !== state.trash.length) { state.trash = keep; saveState(); }
     }
 
@@ -1302,7 +1315,7 @@
         showToast('لا توجد عملية حديثة للرجوع عنها');
         return;
       }
-      const reverted = revertActivityById(lastCreatedTx.logId);
+      const reverted = lastCreatedTx.logIds ? lastCreatedTx.logIds.map(id => revertActivityById(id)).some(Boolean) : revertActivityById(lastCreatedTx.logId);
       if (reverted) {
         lastCreatedTx = null;
         closeModal();
@@ -1334,7 +1347,8 @@
     const SUB_PAGES = [
       'debts', 'income', 'settings', 'theme-studio', 'category-detail',
       'manage-categories', 'recurring-expenses', 'screen-guide', 'support', 'pdf-preview',
-      'transfers-log', 'income-log', 'trash', 'settled-debts', 'debt-schedule'
+      'transfers-log', 'income-log', 'trash', 'settled-debts', 'debt-schedule',
+      'spend-calendar', 'what-if', 'wishes', 'special-budgets', 'special-budget'
     ];
     const MAIN_TABS = ['expenses', 'analytics', 'my-money', 'budget', 'savings', 'assistant'];
 
@@ -1382,6 +1396,7 @@
     }
 
     function goBack() {
+      if (document.getElementById('lock-screen')) return;
       if (closeLowBalance()) return;
       const modalRoot = document.getElementById('modal-root');
       if (!modalRoot.classList.contains('hidden')) {
@@ -1614,6 +1629,11 @@
         case 'transfers-log': return renderTransfersLogView();
         case 'income-log': return renderIncomeLogView();
         case 'trash': return renderTrashView();
+        case 'spend-calendar': return renderSpendCalendarView();
+        case 'what-if': return renderWhatIfView();
+        case 'wishes': return renderWishesView();
+        case 'special-budgets': return renderSpecialBudgetsView();
+        case 'special-budget': return renderSpecialBudgetView();
         case 'settled-debts': return renderSettledDebtsView();
         case 'debt-schedule': return renderDebtScheduleView();
         case 'pdf-preview': return renderPdfPreviewView();
@@ -1691,6 +1711,7 @@
           </div>
 
           <div class="flex items-center gap-1.5">
+            ${eyeButton()}
             <button onclick="switchTab('debts')" title="الديون والسلف والأقساط" class="relative w-10 h-10 rounded-full card-soft tactile-btn flex items-center justify-center text-main">
               <i data-lucide="handshake" class="w-5 h-5"></i>
               ${totalOwe > 0 ? `<span class="absolute top-2 right-2 w-2.5 h-2.5 bg-[#E53935] rounded-full ring-2 ring-white"></span>` : ''}
@@ -1883,7 +1904,7 @@
             <i data-lucide="chevron-down" class="w-3.5 h-3.5"></i>
           </button>
           <h1 class="text-xl font-extrabold text-main">أموالي</h1>
-          <div class="w-12"></div>
+          ${eyeButton()}
         </header>
 
         <!-- إجمالي ما أملكه (في كل الحسابات) -->
@@ -1951,7 +1972,7 @@
       return `
         <button onclick="${action}" class="w-full card-soft tactile-btn p-4 mb-4 flex items-center justify-between gap-3">
           <span class="flex items-center gap-3">
-            <span class="w-10 h-10 rounded-2xl bg-soft-box flex items-center justify-center text-accent shrink-0"><i data-lucide="${icon}" class="w-5 h-5"></i></span>
+            <span class="w-10 h-10 rounded-2xl bg-soft-box flex items-center justify-center text-accent shrink-0">${/^[a-z]/.test(icon) ? `<i data-lucide="${icon}" class="w-5 h-5"></i>` : `<span class="text-lg">${icon}</span>`}</span>
             <span class="font-extrabold text-sm text-main">${label}</span>
           </span>
           <span class="flex items-center gap-2 min-w-0">
@@ -2041,7 +2062,7 @@
 
     const TRASH_KINDS = {
       expense: 'صرف', transfer: 'تحويل', income: 'دخل', debt: 'دين أو سلفة أو قسط', payment: 'دفعة',
-      account: 'حساب في أموالي', category: 'فئة', recurring: 'مصروف متكرر', goal: 'هدف ادخار', profile: 'ملف حسابات', theme: 'سمة ألوان'
+      account: 'حساب في أموالي', category: 'فئة', recurring: 'مصروف متكرر', goal: 'هدف ادخار', wish: 'أفكر أشتريه', special: 'ميزانية خاصة', profile: 'ملف حسابات', theme: 'سمة ألوان'
     };
     const daysText = n => n === 1 ? 'يوم واحد' : n === 2 ? 'يومان' : n <= 10 ? `${n} أيام` : `${n} يوماً`;
 
@@ -2248,13 +2269,14 @@
     }
     // تنبيه النسخة ينتظر حتى لا تتزاحم البطاقات
     function homeCards() {
-      const main = monthAskCard() + dueCard();
+      const main = monthAskCard() + dueCard() + wishCard();
       return main + yearCard() + (main ? '' : backupCard());
     }
 
     // ---------- كشف حساب الشخص: صورة تُرسل بالواتساب ----------
     let statementFile = null;
-    function openStatement(debtId) {
+    function openStatement(debtId) { withAmounts(() => drawStatement(debtId)); }
+    function drawStatement(debtId) {
       const debt = state.debts.find(d => d.id === debtId);
       if (!debt) return;
       const pays = [...(debt.payments || [])].sort((a, b) => String(a.date).localeCompare(String(b.date)));
@@ -2303,18 +2325,584 @@
           <button onclick="openDebtActionSheet('${debt.id}')" class="w-full mt-1 py-3 text-xs font-extrabold text-muted tactile-btn">رجوع</button>
         </div>`);
     }
-    async function shareStatement() {
-      const file = statementFile;
-      if (!file) { showToast('الصورة تُجهّز، اضغط مرة ثانية'); return; }
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        try { await navigator.share({ files: [file] }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+    function shareStatement() {
+      if (!statementFile) { showToast('الصورة تُجهّز، اضغط مرة ثانية'); return; }
+      return shareFiles([statementFile]);
+    }
+
+    // ---------- زر العين ----------
+    function eyeButton() {
+      return `<button onclick="toggleAmounts()" title="${state.hideAmounts ? 'إظهار المبالغ' : 'إخفاء المبالغ'}" aria-label="${state.hideAmounts ? 'إظهار المبالغ' : 'إخفاء المبالغ'}" class="w-10 h-10 rounded-full card-soft tactile-btn flex items-center justify-center text-main">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>${state.hideAmounts ? '<path d="M3 3l18 18"/>' : ''}</svg>
+      </button>`;
+    }
+    function toggleAmounts() {
+      state.hideAmounts = !state.hideAmounts;
+      if (aiChat.length) { aiChat = []; aiLast = null; } // أجوبة سابقة فيها مبالغ مكتوبة
+      saveState();
+      render();
+    }
+
+    // ---------- صورة الوصل: تُحفظ في IndexedDB لأن مساحة البيانات العادية صغيرة ----------
+    let tempReceipt; // undefined بلا تغيير، null أُزيلت، نص الصورة عند اختيارها
+    const kvStore = mode => idbOpen().then(db => db.transaction('kv', mode).objectStore('kv'));
+    function receiptSet(id, src) {
+      return kvStore('readwrite').then(st => new Promise((res, rej) => {
+        const rq = src ? st.put(src, 'receipt:' + id) : st.delete('receipt:' + id);
+        rq.transaction.oncomplete = () => res();
+        rq.transaction.onabort = rq.transaction.onerror = () => rej(rq.transaction.error);
+      })).catch(e => { if (src) showToast('تعذر حفظ صورة الوصل، ربما الذاكرة ممتلئة'); });
+    }
+    function receiptGet(id) {
+      return kvStore('readonly').then(st => new Promise(res => {
+        const rq = st.get('receipt:' + id);
+        rq.onsuccess = () => res(rq.result || null);
+        rq.onerror = () => res(null);
+      })).catch(() => null);
+    }
+    async function allReceipts() {
+      const inTrash = state.trash.flatMap(t => t.parts || []).map(p => p.item);
+      const ids = [...state.expenses, ...inTrash].filter(e => e && e.receipt).map(e => e.id);
+      if (!ids.length) return null;
+      const list = await Promise.all(ids.map(async id => [id, await receiptGet(id)]));
+      return Object.fromEntries(list.filter(x => x[1]));
+    }
+    function clearReceipts() {
+      kvStore('readwrite').then(st => {
+        const rq = st.getAllKeys();
+        rq.onsuccess = () => rq.result.filter(k => String(k).startsWith('receipt:')).forEach(k => st.delete(k));
+      }).catch(() => {});
+    }
+    function pickReceipt(input) {
+      const file = input.files[0];
+      input.value = '';
+      if (!file) return;
+      const img = new Image(), url = URL.createObjectURL(file);
+      img.onload = () => {
+        const k = Math.min(1, 1200 / Math.max(img.naturalWidth, img.naturalHeight)), cv = document.createElement('canvas');
+        cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k);
+        cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+        URL.revokeObjectURL(url);
+        tempReceipt = cv.toDataURL('image/jpeg', 0.65);
+        showReceiptThumb(tempReceipt);
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); showToast('تعذر فتح هذه الصورة'); };
+      img.src = url;
+    }
+    function showReceiptThumb(src) {
+      const box = document.getElementById('receipt-preview');
+      if (!box) return;
+      box.innerHTML = src ? `<img src="${src}" alt="صورة الوصل" class="w-12 h-12 rounded-xl" style="object-fit:cover" /><button type="button" onclick="tempReceipt = null; showReceiptThumb('')" class="text-xs font-extrabold text-[#E53935] px-2 py-3 tactile-btn">إزالة</button>` : '';
+    }
+    function saveTempReceipt(exp) {
+      if (tempReceipt === undefined) return;
+      if (tempReceipt) exp.receipt = true; else delete exp.receipt;
+      receiptSet(exp.id, tempReceipt);
+      tempReceipt = undefined;
+    }
+    async function openReceipt(expId) {
+      const src = await receiptGet(expId);
+      if (!src) { showToast('صورة الوصل غير موجودة على هذا الهاتف'); return; }
+      openModal(`
+        <div class="bottom-sheet-panel w-full max-w-[430px] rounded-t-[32px] sm:rounded-[32px] p-5 max-h-[90vh] overflow-y-auto">
+          <div class="sheet-handle w-10 h-1.5 bg-[var(--border-card)] rounded-full mx-auto mb-3 cursor-grab"></div>
+          <h2 class="text-base font-extrabold text-main text-center mb-3">صورة الوصل</h2>
+          <img id="receipt-full" src="${src}" alt="صورة الوصل" class="w-full rounded-2xl mb-3" />
+          <button onclick="shareFiles([new File([dataBytes(document.getElementById('receipt-full').src)], 'receipt.jpg', { type: 'image/jpeg' })])" class="w-full bg-soft-box text-main tactile-btn font-extrabold text-sm py-3.5 rounded-2xl">إرسال أو حفظ الصورة</button>
+          <button onclick="closeModal()" class="w-full mt-1 py-3 text-xs font-extrabold text-muted tactile-btn">إغلاق</button>
+        </div>`);
+    }
+
+    // ---------- ميزانيات خاصة: سفرة أو مناسبة ----------
+    let activeSpecial = null;
+    const profileSpecials = () => state.specialBudgets.filter(b => (b.profile || 'شخصي') === state.profile);
+    const openSpecials = () => profileSpecials().filter(b => !b.closedAt);
+    const specialExpenses = b => state.expenses.filter(e => e.specialId === b.id);
+    const specialSpent = b => specialExpenses(b).reduce((s, e) => s + Number(e.amount), 0);
+
+    // سؤال «تابع لـ» يظهر فقط عند وجود ميزانية مفتوحة
+    function specialSelect(current) {
+      const list = profileSpecials().filter(b => !b.closedAt || b.id === current);
+      if (!list.length) return '';
+      return `
+        <label class="flex items-center justify-between gap-3 py-2 px-1 mb-2">
+          <span class="text-xs font-extrabold text-main shrink-0">تابع لـ</span>
+          <select id="special-select" class="bg-soft-box rounded-2xl px-4 py-3 text-sm font-extrabold text-main min-w-0 focus:outline-none">
+            <option value="">بدون</option>
+            ${list.map(b => `<option value="${b.id}" ${b.id === current ? 'selected' : ''}>${b.title}</option>`).join('')}
+          </select>
+        </label>`;
+    }
+    function chosenSpecial() {
+      const el = document.getElementById('special-select');
+      return (el && el.value) || null;
+    }
+    function specialBar(b) {
+      const spent = specialSpent(b), left = b.amount - spent;
+      return `
+        <div class="w-full h-2.5 bg-soft-box rounded-full overflow-hidden my-2.5"><div class="progress-bar-fill h-full rounded-full ${left < 0 ? 'bg-[#E53935]' : 'bg-[#4CAF50]'}" style="width:${Math.min(100, Math.round(spent / b.amount * 100))}%"></div></div>
+        <div class="flex items-center justify-between text-xs font-extrabold text-sub"><span>صرفت ${formatNum(spent)} من ${formatNum(b.amount)}</span><span class="${left < 0 ? 'text-[#E53935]' : 'text-accent'}">${left < 0 ? 'تجاوزت بـ' : 'باقي'} ${formatNum(Math.abs(left))}</span></div>`;
+    }
+    function renderSpecialBudgetsView() {
+      const list = [...openSpecials(), ...profileSpecials().filter(b => b.closedAt)];
+      return `
+        ${subPageHeader('ميزانيات خاصة')}
+        <button onclick="openSpecialForm()" class="w-full accent-action-btn font-extrabold text-sm py-3.5 rounded-2xl mb-4">إضافة سفرة أو مناسبة</button>
+        ${list.length ? `<div class="space-y-2.5">${list.map(b => `
+          <div onclick="activeSpecial = '${b.id}'; switchTab('special-budget')" class="card-soft tactile-btn p-4 cursor-pointer">
+            <div class="flex items-center justify-between gap-3"><span class="font-extrabold text-base text-main">${b.title}</span><span class="text-xs font-extrabold ${b.closedAt ? 'text-muted' : 'text-accent'}">${b.closedAt ? 'منتهية' : 'مفتوحة'}</span></div>
+            ${specialBar(b)}
+          </div>`).join('')}</div>` : '<div class="card-soft p-8 text-center text-sm font-bold text-muted leading-relaxed">أضف سفرة أو مناسبة مع مبلغها، ثم اختر اسمها عند تسجيل كل مصروف يخصها، لتعرف كم كلفتك كلها.</div>'}
+      `;
+    }
+    function renderSpecialBudgetView() {
+      const b = state.specialBudgets.find(x => x.id === activeSpecial);
+      if (!b) return subPageHeader('ميزانية خاصة') + '<div class="card-soft p-8 text-center text-sm font-bold text-muted">هذه الميزانية محذوفة</div>';
+      const exps = specialExpenses(b).sort((x, y) => String(y.date).localeCompare(String(x.date)));
+      return `
+        ${subPageHeader(b.title)}
+        <section class="card-soft p-4 mb-4">
+          <div class="text-xs font-bold text-muted"><span dir="ltr">${numDate(b.startedAt)}</span>${b.closedAt ? ` إلى <span dir="ltr">${numDate(b.closedAt)}</span>` : ' • مفتوحة'}</div>
+          ${specialBar(b)}
+          <div class="grid grid-cols-3 gap-2 mt-4">
+            <button onclick="toggleSpecial('${b.id}')" class="tab-pill-active tactile-btn py-3 rounded-2xl text-xs font-extrabold">${b.closedAt ? 'إعادة فتح' : 'إنهاء'}</button>
+            <button onclick="openSpecialForm('${b.id}')" class="bg-soft-box text-main tactile-btn py-3 rounded-2xl text-xs font-extrabold">تعديل</button>
+            <button onclick="deleteSpecial('${b.id}')" class="bg-soft-box text-[#E53935] tactile-btn py-3 rounded-2xl text-xs font-extrabold">حذف</button>
+          </div>
+        </section>
+        ${exps.length ? `<div class="card-soft divide-y divide-[var(--border-card)] mb-6">${exps.map(expenseLine).join('')}</div>` : '<div class="card-soft p-8 text-center text-sm font-bold text-muted leading-relaxed">لا توجد مصاريف بعد. عند تسجيل مصروف اختر هذا الاسم في «تابع لـ».</div>'}
+      `;
+    }
+    const expenseLine = e => {
+      const cat = getCategory(e.categoryId);
+      return `
+        <div class="p-3.5 flex items-center justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
+            <span class="w-10 h-10 rounded-full flex items-center justify-center text-lg shrink-0" style="background-color:${cat.bg}">${cat.icon}</span>
+            <div class="min-w-0"><div class="font-extrabold text-sm text-main">${cat.name}${e.note ? ` — ${e.note}` : ''}</div><div class="text-xs font-bold text-muted mt-0.5"><span dir="ltr">${numDate(e.date)}</span></div></div>
+          </div>
+          <span class="font-extrabold text-sm text-main shrink-0">${formatNum(e.amount)}</span>
+        </div>`;
+    };
+    function twoFieldSheet(title, name, namePh, amount, amountPh, action) {
+      openModal(`
+        <div class="bottom-sheet-panel w-full max-w-[430px] rounded-t-[32px] sm:rounded-[32px] p-5">
+          <div class="sheet-handle w-10 h-1.5 bg-[var(--border-card)] rounded-full mx-auto mb-3 cursor-grab"></div>
+          <h2 class="text-base font-extrabold text-main text-center mb-4">${title}</h2>
+          <input id="two-name" value="${escAttr(name)}" placeholder="${namePh}" aria-label="${namePh}" class="w-full bg-soft-box rounded-2xl px-4 py-3.5 text-base font-extrabold text-main mb-2.5 focus:outline-none" />
+          <input id="two-amount" type="number" inputmode="numeric" value="${amount || ''}" placeholder="${amountPh}" aria-label="${amountPh}" class="w-full bg-soft-box rounded-2xl px-4 py-3.5 text-base font-extrabold text-main mb-4 focus:outline-none" />
+          <button onclick="${action}" class="w-full accent-action-btn font-extrabold text-sm py-3.5 rounded-2xl">حفظ</button>
+          <button onclick="closeModal()" class="w-full mt-1 py-3 text-xs font-extrabold text-muted tactile-btn">إلغاء</button>
+        </div>`);
+    }
+    function readTwoFields() {
+      const name = document.getElementById('two-name').value.trim(), amount = Number(document.getElementById('two-amount').value);
+      if (name && amount > 0) return { name, amount };
+      showToast('اكتب الاسم والمبلغ');
+      return null;
+    }
+    function openSpecialForm(id = '') {
+      const b = state.specialBudgets.find(x => x.id === id);
+      twoFieldSheet(b ? 'تعديل الميزانية' : 'سفرة أو مناسبة جديدة', b && b.title, 'الاسم، مثل: سفرة أربيل', b && b.amount, 'المبلغ المخصص', `saveSpecial('${id}')`);
+    }
+    function saveSpecial(id) {
+      const f = readTwoFields();
+      if (!f) return;
+      const b = state.specialBudgets.find(x => x.id === id);
+      if (b) Object.assign(b, { title: f.name, amount: f.amount });
+      else state.specialBudgets.unshift({ id: 'sp-' + Date.now(), title: f.name, amount: f.amount, startedAt: todayStr(), closedAt: '', profile: state.profile });
+      saveState(); closeModal(); render(); showToast('تم الحفظ');
+    }
+    function toggleSpecial(id) {
+      const b = state.specialBudgets.find(x => x.id === id);
+      b.closedAt = b.closedAt ? '' : todayStr();
+      saveState(); render(); showToast(b.closedAt ? 'انتهت، وبقيت محفوظة هنا' : 'فُتحت من جديد');
+    }
+    function deleteSpecial(id) {
+      const b = state.specialBudgets.find(x => x.id === id);
+      if (!b) return;
+      moveToTrash({ kind: 'special', title: b.title, amount: b.amount, parts: takeOut('specialBudgets', x => x === b) });
+      saveState(); goBack(); showToast('نُقلت إلى سلة المحذوفات، ومصاريفها باقية');
+    }
+
+    // ---------- «أفكر أشتريه» ----------
+    const WISH_DAYS = 3;
+    let tempWishId = null;
+    const profileWishes = () => state.wishes.filter(w => (w.profile || 'شخصي') === state.profile);
+    const wishSaved = () => profileWishes().filter(w => w.status === 'dropped').reduce((s, w) => s + Number(w.price), 0);
+    const wishDue = () => profileWishes().filter(w => w.status === 'waiting' && w.askAt <= todayStr());
+    function wishButtons(w) {
+      return `
+        <div class="grid grid-cols-3 gap-2 mt-3">
+          <button onclick="dropWish('${w.id}')" class="tab-pill-active tactile-btn py-3 rounded-2xl text-xs font-extrabold">لا أريده</button>
+          <button onclick="buyWish('${w.id}')" class="bg-soft-box text-main tactile-btn py-3 rounded-2xl text-xs font-extrabold">اشتريته</button>
+          <button onclick="delayWish('${w.id}')" class="bg-soft-box text-main tactile-btn py-3 rounded-2xl text-xs font-extrabold">اسألني لاحقاً</button>
+        </div>`;
+    }
+    function wishCard() {
+      const w = wishDue()[0];
+      return !w ? '' : `
+        <section class="card-soft p-4 mb-3.5">
+          <div class="text-sm font-extrabold text-main">🛍️ ما زلت تريد «${w.title}»؟</div>
+          <div class="text-xs font-bold text-sub mt-1">سعره ${formatNum(w.price)} ${state.currency}</div>
+          ${wishButtons(w)}
+        </section>`;
+    }
+    function renderWishesView() {
+      const all = profileWishes(), waiting = all.filter(w => w.status === 'waiting').sort((a, b) => a.askAt.localeCompare(b.askAt)), done = all.filter(w => w.status !== 'waiting');
+      const trashBtn = w => `<button onclick="deleteWish('${w.id}')" aria-label="حذف" class="w-10 h-11 flex items-center justify-center text-muted tactile-btn shrink-0"><i data-lucide="trash-2" class="w-4 h-4"></i></button>`;
+      return `
+        ${subPageHeader('أفكر أشتريه')}
+        <section class="tab-pill-active rounded-2xl p-4 mb-4 text-center"><div class="text-xs font-extrabold">مبلغ وفّرته لأنك انتظرت</div><div class="text-2xl font-extrabold mt-0.5">${formatNum(wishSaved())} ${state.currency}</div></section>
+        <button onclick="openWishForm()" class="w-full accent-action-btn font-extrabold text-sm py-3.5 rounded-2xl mb-4">إضافة شيء</button>
+        ${!all.length ? '<div class="card-soft p-8 text-center text-sm font-bold text-muted leading-relaxed">اكتب الشيء وسعره قبل أن تشتريه. بعد 3 أيام أسألك إن كنت ما زلت تريده.</div>' : ''}
+        <div class="space-y-2.5 mb-5">${waiting.map(w => { const n = daysBetween(todayStr(), w.askAt); return `
+          <div class="card-soft p-4">
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0"><div class="font-extrabold text-sm text-main">${w.title}</div><div class="text-xs font-bold text-muted mt-0.5">${formatNum(w.price)} ${state.currency} • ${n > 0 ? `أسألك بعد ${daysText(n).replace('يومان', 'يومين')}` : 'حان وقت القرار'}</div></div>
+              ${trashBtn(w)}
+            </div>
+            ${wishButtons(w)}
+          </div>`; }).join('')}</div>
+        ${done.length ? `<div class="text-xs font-extrabold text-sub mb-2.5 px-1">السابق</div><div class="card-soft divide-y divide-[var(--border-card)] mb-6">${done.map(w => `
+          <div class="p-3.5 flex items-center justify-between gap-2"><div class="min-w-0"><div class="font-extrabold text-sm text-main">${w.title}</div><div class="text-xs font-bold ${w.status === 'dropped' ? 'text-accent' : 'text-muted'} mt-0.5">${w.status === 'dropped' ? 'وفّرت' : 'اشتريته'} • ${formatNum(w.price)}</div></div>${trashBtn(w)}</div>`).join('')}</div>` : ''}
+      `;
+    }
+    function openWishForm() { twoFieldSheet('أفكر أشتري', '', 'الشيء، مثل: سماعة', '', 'السعر', 'saveWish()'); }
+    function saveWish() {
+      const f = readTwoFields();
+      if (!f) return;
+      state.wishes.unshift({ id: 'wish-' + Date.now(), title: f.name, price: f.amount, askAt: addDays(todayStr(), WISH_DAYS), status: 'waiting', profile: state.profile });
+      saveState(); closeModal(); render(); showToast('سأسألك بعد 3 أيام');
+    }
+    function dropWish(id) {
+      const w = state.wishes.find(x => x.id === id);
+      w.status = 'dropped';
+      saveState(); render(); showToast(`👏 وفّرت ${formatNum(w.price)}`);
+    }
+    function delayWish(id) {
+      state.wishes.find(x => x.id === id).askAt = addDays(todayStr(), WISH_DAYS);
+      saveState(); render(); showToast('سأسألك بعد 3 أيام');
+    }
+    // لا يصير «اشتريته» إلا بعد حفظ المصروف
+    function buyWish(id) {
+      const w = state.wishes.find(x => x.id === id);
+      openExpenseModal(detectCategory(w.title) || 'shopping');
+      tempWishId = id;
+      document.getElementById('exp-amount').value = w.price;
+      document.getElementById('exp-note').value = w.title;
+    }
+    function deleteWish(id) {
+      const w = state.wishes.find(x => x.id === id);
+      moveToTrash({ kind: 'wish', title: w.title, amount: Number(w.price), parts: takeOut('wishes', x => x === w) });
+      saveState(); render(); showToast('نُقل إلى سلة المحذوفات');
+    }
+
+    // ---------- تقويم الصرف ----------
+    let calMonth = '', calDay = '';
+    function renderSpendCalendarView() {
+      const today = todayStr(), key = calMonth || today.slice(0, 7), [y, m] = key.split('-').map(Number);
+      const exps = getProfileExpenses().filter(e => String(e.date).startsWith(key));
+      const byDay = {};
+      exps.forEach(e => { const d = String(e.date).slice(0, 10); byDay[d] = (byDay[d] || 0) + Number(e.amount); });
+      const max = Math.max(1, ...Object.values(byDay)), total = exps.reduce((s, e) => s + Number(e.amount), 0);
+      const day = calDay.startsWith(key) ? calDay : '', list = exps.filter(e => String(e.date).slice(0, 10) === day);
+      const nav = (n, icon, label) => `<button onclick="calMonth = '${monthKeyAdd(key, n)}'; calDay = ''; render()" aria-label="${label}" ${n > 0 && key >= today.slice(0, 7) ? 'disabled style="opacity:.3"' : ''} class="w-11 h-11 rounded-full bg-soft-box tactile-btn flex items-center justify-center text-main"><i data-lucide="${icon}" class="w-5 h-5"></i></button>`;
+      const cells = [...Array(new Date(y, m - 1, 1).getDay())].map(() => '<span></span>').concat([...Array(new Date(y, m, 0).getDate())].map((_, i) => {
+        const d = `${key}-${String(i + 1).padStart(2, '0')}`, v = byDay[d] || 0;
+        // الجذر يجعل الأيام المتوسطة مرئية حتى لو وُجد يوم كبير جداً
+        const shade = v ? 0.18 + 0.62 * Math.sqrt(v / max) : 0;
+        return `<button onclick="calDay = '${d}'; render()" aria-label="${i + 1}، ${v ? formatNum(v) : 'بلا صرف'}" class="tactile-btn rounded-xl text-sm font-extrabold ${d > today ? 'text-muted' : 'text-main'}" style="aspect-ratio:1;background:${v ? `rgba(76,175,80,${shade.toFixed(2)})` : 'var(--bg-soft)'};${d === day ? 'outline:3px solid var(--text-main);' : d === today ? 'outline:2px solid #4CAF50;' : ''}">${i + 1}</button>`;
+      }));
+      return `
+        ${subPageHeader('تقويم الصرف')}
+        <section class="card-soft p-4 mb-4">
+          <div class="flex items-center justify-between mb-3">
+            ${nav(-1, 'chevron-right', 'الشهر السابق')}
+            <div class="text-center"><div class="font-extrabold text-base text-main" dir="ltr">${numMonth(key)}</div><div class="text-xs font-bold text-sub">${formatNum(total)} ${state.currency}</div></div>
+            ${nav(1, 'chevron-left', 'الشهر التالي')}
+          </div>
+          <div class="grid gap-1.5 text-center text-xs font-extrabold text-muted mb-1.5" style="grid-template-columns:repeat(7,1fr)">${['أحد', 'اثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت'].map(d => `<span style="font-size:10px">${d}</span>`).join('')}</div>
+          <div class="grid gap-1.5" style="grid-template-columns:repeat(7,1fr)">${cells.join('')}</div>
+        </section>
+        ${!day ? '<p class="text-xs font-bold text-muted text-center">كلما غمق لون اليوم زاد صرفه. اضغط على يوم لترى مصاريفه.</p>' : `
+          <div class="flex items-center justify-between text-sm font-extrabold text-main mb-2.5 px-1"><span dir="ltr">${numDate(day)}</span><span>${formatNum(byDay[day] || 0)} ${state.currency}</span></div>
+          ${list.length ? `<div class="card-soft divide-y divide-[var(--border-card)] mb-6">${list.map(expenseLine).join('')}</div>` : '<div class="card-soft p-6 text-center text-sm font-bold text-muted">لا يوجد صرف في هذا اليوم</div>'}`}
+      `;
+    }
+
+    // ---------- كاشف الزيادة ----------
+    const isDebtCategory = id => id === MIXED_CATEGORY_ID || Object.values(DEBT_CATEGORIES).some(c => c.id === id);
+    // الأشهر السابقة الكاملة (حتى 3)، من بعد أول مصروف مسجل
+    function fullMonthsBefore() {
+      const cur = currentMonth().key, first = getProfileExpenses().reduce((m, e) => String(e.date) < m ? String(e.date) : m, '9999');
+      return [1, 2, 3].map(n => monthRange(monthKeyAdd(cur, -n))).filter(r => first <= addDays(r.from, 3));
+    }
+    // يقارن صرف كل فئة إلى اليوم بمعدلها في المدة نفسها من الأشهر السابقة
+    function spendAlerts() {
+      const start = monthRange(currentMonth().key).from, days = daysBetween(start, todayStr()) + 1, past = fullMonthsBefore();
+      if (days < 3 || !past.length) return [];
+      const exps = getProfileExpenses().map(e => ({ ...e, d: String(e.date).slice(0, 10) }));
+      const sum = (cat, from, to) => exps.reduce((s, e) => e.categoryId === cat && e.d >= from && e.d <= to ? s + Number(e.amount) : s, 0);
+      return state.categories.filter(c => !isDebtCategory(c.id)).map(cat => {
+        const now = sum(cat.id, start, todayStr());
+        const avg = past.reduce((s, r) => {
+          const len = daysBetween(r.from, r.to) + 1;
+          return s + (days <= len ? sum(cat.id, r.from, addDays(r.from, days - 1)) : sum(cat.id, r.from, r.to) * days / len);
+        }, 0) / past.length;
+        return { cat, now, avg, pct: avg ? Math.round((now / avg - 1) * 100) : 0 };
+      }).filter(a => a.avg > 0 && a.pct >= 25 && a.now - a.avg >= 5000).sort((a, b) => (b.now - b.avg) - (a.now - a.avg));
+    }
+    function spendAlertCard() {
+      const list = spendAlerts().slice(0, 3);
+      return !list.length ? '' : `
+        <section class="card-soft p-4 mb-4">
+          <div class="text-sm font-extrabold text-main mb-1">📈 صرفك أعلى من المعتاد</div>
+          ${list.map(a => `
+            <div class="py-2.5">
+              <div class="text-sm font-extrabold text-main">${a.cat.icon} ${a.cat.name}: أعلى من معدلك بـ <span class="text-[#E53935]">${a.pct}%</span></div>
+              <div class="text-xs font-bold text-sub mt-0.5">صرفت ${formatNum(a.now)}، والمعتاد إلى هذا اليوم ${formatNum(a.avg)}</div>
+            </div>`).join('')}
+        </section>`;
+    }
+
+    // ---------- «ماذا لو؟» ----------
+    let whatIf = {};
+    // معدل الفئات الشهري: من الأشهر الكاملة، وإلا من وتيرة الشهر الحالي
+    function monthlyByCategory() {
+      const past = fullMonthsBefore(), cur = { from: monthRange(currentMonth().key).from, to: todayStr() };
+      const ranges = past.length ? past : [cur], scale = past.length ? 1 / past.length : 30 / (daysBetween(cur.from, cur.to) + 1);
+      const by = {};
+      getProfileExpenses().forEach(e => {
+        const d = String(e.date).slice(0, 10);
+        if (!isDebtCategory(e.categoryId) && ranges.some(r => d >= r.from && d <= r.to)) by[e.categoryId] = (by[e.categoryId] || 0) + Number(e.amount) * scale;
+      });
+      return Object.entries(by).map(([id, v]) => ({ cat: getCategory(id), v })).sort((a, b) => b.v - a.v).slice(0, 6);
+    }
+    // شهر انتهاء الديون إذا أُضيف مبلغ شهري فوق الدفعات، ابتداءً من الشهر القادم
+    function debtEndWith(extra) {
+      const ds = getProfileDebts().filter(d => d.direction === 'owe').map(d => ({ rem: getDebtRemaining(d), events: debtEvents(d) })).filter(d => d.events.length);
+      if (!ds.length) return null;
+      const now = todayStr().slice(0, 7);
+      let key = now, lastPaid = now;
+      for (let i = 0; i < 600 && ds.some(d => d.rem > 0); i++, key = monthKeyAdd(now, i)) {
+        ds.forEach(d => { while (d.events.length && d.events[0].date.slice(0, 7) <= key) { const e = d.events.shift(); if (d.rem > 0) { d.rem = Math.max(0, d.rem - e.amount); lastPaid = key; } } });
+        let pot = i ? extra : 0;
+        // الزيادة تذهب إلى الدين الذي ينتهي آخراً
+        while (pot > 0) {
+          const late = ds.filter(d => d.rem > 0).sort((a, b) => b.events[Math.min(b.events.length - 1, Math.ceil(b.rem / b.events[0].amount) - 1)].date.localeCompare(a.events[Math.min(a.events.length - 1, Math.ceil(a.rem / a.events[0].amount) - 1)].date))[0];
+          if (!late) break;
+          const pay = Math.min(pot, late.rem);
+          late.rem -= pay; pot -= pay; lastPaid = key;
+        }
       }
-      const a = document.createElement('a'), url = URL.createObjectURL(file);
-      a.href = url;
-      a.download = file.name;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
-      showToast('بدأ تنزيل الصورة');
+      return lastPaid;
+    }
+    function renderWhatIfView() {
+      const cats = monthlyByCategory();
+      return `
+        ${subPageHeader('ماذا لو؟')}
+        ${!cats.length ? '<div class="card-soft p-8 text-center text-sm font-bold text-muted">سجّل بعض المصاريف أولاً حتى أحسب معدلك</div>' : `
+          <div id="what-if-result" class="tab-pill-active rounded-2xl p-4 mb-4 text-center">${whatIfResult(cats)}</div>
+          <p class="text-xs font-bold text-muted leading-relaxed px-1 mb-3">حرّك الشريط لتقليل الصرف. ${fullMonthsBefore().length ? 'الأرقام من معدل أشهرك السابقة.' : 'الأرقام تقديرية من وتيرة هذا الشهر.'} هذه تجربة فقط ولا تغيّر شيئاً.</p>
+          <div class="space-y-2.5 mb-6">${cats.map(({ cat, v }) => `
+            <div class="card-soft p-4">
+              <div class="flex items-center justify-between text-sm font-extrabold text-main"><span>${cat.icon} ${cat.name}</span><span id="wi-${cat.id}" class="text-accent">${whatIfLabel(v, whatIf[cat.id] || 0)}</span></div>
+              <input type="range" dir="rtl" min="0" max="100" step="10" value="${whatIf[cat.id] || 0}" aria-label="تقليل ${cat.name}" oninput="setWhatIf('${cat.id}', Number(this.value))" class="w-full mt-3" style="accent-color:#4CAF50;height:32px" />
+            </div>`).join('')}</div>`}
+      `;
+    }
+    const whatIfLabel = (v, pct) => pct ? `أقل ${pct}%: ${formatNum(v * (1 - pct / 100))}` : `${formatNum(v)} شهرياً`;
+    function whatIfResult(cats) {
+      const save = cats.reduce((s, c) => s + c.v * (whatIf[c.cat.id] || 0) / 100, 0);
+      if (!save) return '<div class="text-sm font-extrabold">كم توفر لو قللت صرفك؟</div>';
+      const base = debtEndWith(0), end = debtEndWith(save), diff = base ? (Number(base.slice(0, 4)) - Number(end.slice(0, 4))) * 12 + Number(base.slice(5)) - Number(end.slice(5)) : 0;
+      return `<div class="text-xs font-extrabold">توفر في السنة</div><div class="text-2xl font-extrabold mt-0.5">${formatNum(save * 12)} ${state.currency}</div><div class="text-xs font-bold mt-0.5">${formatNum(save)} كل شهر</div>
+        ${!base ? '' : diff > 0 ? `<div class="text-xs font-extrabold mt-2 leading-relaxed">وإذا سددت بها ديونك تنتهي في <span dir="ltr">${numMonth(end)}</span> بدل <span dir="ltr">${numMonth(base)}</span></div>` : `<div class="text-xs font-bold mt-2">لا يقترب موعد انتهاء ديونك (<span dir="ltr">${numMonth(base)}</span>) بهذا المبلغ</div>`}`;
+    }
+    function setWhatIf(id, pct) {
+      whatIf[id] = pct;
+      const cats = monthlyByCategory();
+      document.getElementById('what-if-result').innerHTML = whatIfResult(cats);
+      document.getElementById('wi-' + id).textContent = whatIfLabel(cats.find(c => c.cat.id === id).v, pct);
+    }
+
+    // ---------- قفل التطبيق ----------
+    // محفوظ خارج النسخة الاحتياطية، حتى تُستورد على هاتف جديد دون رمز.
+    // يمنع من يمسك الهاتف من رؤية الأرقام، ولا يشفّر البيانات.
+    const LOCK_KEY = 'masarifi_lock', LOCK_AFTER = 60000;
+    function getLock() { try { return JSON.parse(localStorage.getItem(LOCK_KEY)); } catch (e) { return null; } }
+    const setLock = v => localStorage.setItem(LOCK_KEY, JSON.stringify(v));
+    async function lockHash(text, salt) {
+      const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(salt + ':' + text));
+      return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+    }
+    const randomDigits = n => [...crypto.getRandomValues(new Uint32Array(n))].map(x => x % 10).join('');
+
+    // يتحقق من الرمز أو رمز الاسترجاع. بعد 5 محاولات خاطئة ينتظر 30 ثانية
+    async function checkLock(field, text) {
+      const lock = getLock(), wait = Math.ceil(((lock.until || 0) - Date.now()) / 1000);
+      if (wait > 0) return `محاولات كثيرة، انتظر ${wait} ثانية`;
+      if (await lockHash(text, lock.salt) === lock[field]) { setLock({ ...lock, fails: 0, until: 0 }); return true; }
+      const fails = (lock.fails || 0) + 1;
+      setLock({ ...lock, fails, until: fails % 5 === 0 ? Date.now() + 30000 : 0 });
+      return fails % 5 === 0 ? 'محاولات كثيرة، انتظر 30 ثانية' : field === 'rec' ? 'رمز الاسترجاع غير صحيح' : 'الرمز غير صحيح';
+    }
+
+    function lockLayer(html) {
+      closeLockLayer();
+      const box = document.createElement('div');
+      box.id = 'lock-screen';
+      box.className = 'fixed inset-0 flex flex-col items-center justify-center p-6 text-center';
+      box.style.cssText = 'z-index:300;background:var(--bg-app)';
+      box.innerHTML = html;
+      if (document.activeElement) document.activeElement.blur();
+      document.getElementById('app').inert = true;
+      document.body.appendChild(box);
+      return box;
+    }
+    function closeLockLayer() {
+      const box = document.getElementById('lock-screen');
+      if (box) box.remove();
+      document.getElementById('app').inert = false;
+    }
+
+    // لوحة أرقام. onPin يرجع true للإغلاق، أو نصاً يظهر كخطأ
+    function pinPad({ title, onPin, cancel, forgot }) {
+      let pin = '', busy = false;
+      const key = (label, val, aria = '') => `<button data-key="${val}" ${aria ? `aria-label="${aria}"` : ''} class="card-soft tactile-btn text-2xl font-extrabold text-main" style="width:76px;height:76px;border-radius:50%">${label}</button>`;
+      const box = lockLayer(`
+        <div class="text-4xl mb-3">🔒</div>
+        <h2 class="text-lg font-extrabold text-main">${title}</h2>
+        <div id="pin-dots" class="flex gap-4 my-5" dir="ltr"></div>
+        <p id="pin-error" role="alert" class="text-sm font-extrabold text-[#E53935] mb-3" style="min-height:22px"></p>
+        <div class="grid gap-4" dir="ltr" style="grid-template-columns:repeat(3,76px)">
+          ${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => key(n, n)).join('')}<span></span>${key(0, 0)}${key('⌫', 'del', 'مسح رقم')}
+        </div>
+        ${forgot ? '<button data-forgot class="mt-6 py-3 px-4 text-sm font-extrabold text-accent tactile-btn">نسيت الرمز</button>' : ''}
+        ${cancel ? '<button data-cancel class="mt-6 py-3 px-4 text-sm font-extrabold text-muted tactile-btn">إلغاء</button>' : ''}`);
+      const draw = () => { box.querySelector('#pin-dots').innerHTML = [0, 1, 2, 3].map(i => `<span style="width:16px;height:16px;border-radius:50%;border:2px solid var(--text-main);background:${i < pin.length ? 'var(--text-main)' : 'transparent'}"></span>`).join(''); };
+      draw();
+      box.addEventListener('click', async e => {
+        const b = e.target.closest('button');
+        if (!b || busy) return;
+        if (b.hasAttribute('data-cancel')) { closeLockLayer(); return; }
+        if (b.hasAttribute('data-forgot')) { openRecovery(); return; }
+        const k = b.dataset.key;
+        pin = k === 'del' ? pin.slice(0, -1) : (pin + k).slice(0, 4);
+        box.querySelector('#pin-error').textContent = '';
+        draw();
+        if (pin.length < 4 || k === 'del') return;
+        busy = true;
+        const r = await onPin(pin);
+        busy = false;
+        if (r === true) { if (box.isConnected) closeLockLayer(); return; }
+        pin = '';
+        draw();
+        box.querySelector('#pin-error').textContent = r || '';
+      });
+    }
+    function lockNow() { pinPad({ title: 'اكتب رمز الدخول', forgot: true, onPin: pin => checkLock('pin', pin) }); }
+
+    function openRecovery() {
+      const box = lockLayer(`
+        <h2 class="text-lg font-extrabold text-main">رمز الاسترجاع</h2>
+        <p class="text-sm font-bold text-sub mt-2 mb-4 leading-relaxed">اكتب الرمز من 8 أرقام الذي حفظته عند تفعيل القفل. سيُلغى القفل، ثم تفعّله برمز جديد.</p>
+        <input id="rec-input" inputmode="numeric" autocomplete="off" placeholder="0000-0000" dir="ltr" class="w-full max-w-[280px] bg-soft-box rounded-2xl px-4 py-3.5 text-xl text-center font-extrabold text-main focus:outline-none" />
+        <p id="pin-error" role="alert" class="text-sm font-extrabold text-[#E53935] my-3" style="min-height:22px"></p>
+        <button data-go class="w-full max-w-[280px] accent-action-btn font-extrabold text-sm py-3.5 rounded-2xl">فتح التطبيق</button>
+        <button data-back class="mt-2 py-3 px-4 text-sm font-extrabold text-muted tactile-btn">رجوع</button>
+        <p class="text-xs font-bold text-muted mt-5 leading-relaxed max-w-[300px]">إذا ضاع الاثنان: احذف التطبيق وثبّته من جديد، ثم استورد نسختك الاحتياطية.</p>`);
+      box.querySelector('[data-back]').onclick = lockNow;
+      box.querySelector('[data-go]').onclick = async () => {
+        const code = logNorm(box.querySelector('#rec-input').value).replace(/\D/g, '');
+        const r = code.length === 8 ? await checkLock('rec', code) : 'الرمز 8 أرقام';
+        if (r !== true) { box.querySelector('#pin-error').textContent = r; return; }
+        localStorage.removeItem(LOCK_KEY);
+        closeLockLayer();
+        render();
+        showToast('أُلغي القفل. فعّله من الإعدادات برمز جديد');
+      };
+    }
+
+    function openLockSettings() {
+      if (!getLock()) { startLockSetup(); return; }
+      openModal(`
+        <div class="bottom-sheet-panel w-full max-w-[430px] rounded-t-[32px] sm:rounded-[32px] p-5">
+          <div class="sheet-handle w-10 h-1.5 bg-[var(--border-card)] rounded-full mx-auto mb-3 cursor-grab"></div>
+          <h2 class="text-base font-extrabold text-main text-center">قفل التطبيق</h2>
+          <p class="text-xs font-bold text-sub text-center mt-1 mb-4 leading-relaxed">القفل مفعّل. يطلب الرمز عند فتح التطبيق، أو عند الرجوع إليه بعد دقيقة.</p>
+          <button onclick="changeLock(false)" class="w-full bg-soft-box text-main tactile-btn font-extrabold text-sm py-3.5 rounded-2xl mb-2.5">تغيير الرمز</button>
+          <button onclick="changeLock(true)" class="w-full bg-soft-box text-[#E53935] tactile-btn font-extrabold text-sm py-3.5 rounded-2xl">إلغاء القفل</button>
+          <button onclick="closeModal()" class="w-full mt-1 py-3 text-xs font-extrabold text-muted tactile-btn">رجوع</button>
+        </div>`);
+    }
+    function changeLock(off) {
+      closeModal();
+      pinPad({ title: 'اكتب الرمز الحالي', cancel: true, onPin: async pin => {
+        const r = await checkLock('pin', pin);
+        if (r !== true) return r;
+        if (!off) { startLockSetup(); return null; }
+        localStorage.removeItem(LOCK_KEY);
+        render();
+        showToast('أُلغي القفل');
+        return true;
+      } });
+    }
+    function startLockSetup() {
+      if (!window.crypto || !crypto.subtle) { showToast('هذا المتصفح لا يدعم القفل'); return; }
+      pinPad({ title: 'اختر رمزاً من 4 أرقام', cancel: true, onPin: async first => {
+        pinPad({ title: 'اكتب الرمز مرة ثانية', cancel: true, onPin: async second => {
+          if (second !== first) return 'الرمزان مختلفان، أعد الثاني';
+          showRecoveryCode(first);
+          return null;
+        } });
+        return null;
+      } });
+    }
+    // لا يُفعّل القفل إلا بعد أن يقول المالك إنه حفظ رمز الاسترجاع
+    function showRecoveryCode(pin) {
+      const code = randomDigits(8), shown = code.slice(0, 4) + '-' + code.slice(4);
+      const box = lockLayer(`
+        <div class="text-4xl mb-3">🔑</div>
+        <h2 class="text-lg font-extrabold text-main">احفظ رمز الاسترجاع</h2>
+        <p class="text-sm font-bold text-sub mt-2 mb-4 leading-relaxed">تفتح به التطبيق إذا نسيت رمزك. يظهر هذه المرة فقط، فاحفظه في الملاحظات أو صوّر الشاشة.</p>
+        <div dir="ltr" id="rec-code" class="bg-soft-box rounded-2xl px-6 py-4 text-3xl font-extrabold text-main mb-3" style="user-select:text;-webkit-user-select:text">${shown}</div>
+        <button data-copy class="py-3 px-4 text-sm font-extrabold text-accent tactile-btn mb-3">نسخ الرمز</button>
+        <button data-ok class="w-full max-w-[280px] accent-action-btn font-extrabold text-sm py-3.5 rounded-2xl">حفظته، فعّل القفل</button>
+        <button data-no class="mt-2 py-3 px-4 text-sm font-extrabold text-muted tactile-btn">إلغاء</button>`);
+      box.querySelector('[data-copy]').onclick = async e => {
+        try { await navigator.clipboard.writeText(shown); e.target.textContent = 'تم النسخ ✓'; } catch (err) { e.target.textContent = 'لم يُنسخ، اكتبه أو صوّر الشاشة'; }
+      };
+      box.querySelector('[data-no]').onclick = closeLockLayer;
+      box.querySelector('[data-ok]').onclick = async () => {
+        const salt = randomDigits(16);
+        setLock({ salt, pin: await lockHash(pin, salt), rec: await lockHash(code, salt), fails: 0, until: 0 });
+        closeLockLayer();
+        render();
+        showToast('تم تفعيل القفل');
+      };
+    }
+    function initLock() {
+      if (getLock()) lockNow();
+      let hiddenAt = 0;
+      document.addEventListener('visibilitychange', () => {
+        const cover = document.getElementById('lock-cover');
+        if (document.visibilityState === 'hidden') {
+          if (!getLock() || cover) return;
+          hiddenAt = Date.now();
+          // غطاء حتى لا تظهر الأرقام في صورة التطبيقات المفتوحة
+          const box = document.createElement('div');
+          box.id = 'lock-cover';
+          box.style.cssText = 'position:fixed;inset:0;z-index:310;background:var(--bg-app);display:flex;align-items:center;justify-content:center;font-size:48px';
+          box.textContent = '🔒';
+          document.body.appendChild(box);
+          return;
+        }
+        if (cover) cover.remove();
+        if (hiddenAt && Date.now() - hiddenAt >= LOCK_AFTER && getLock() && !document.getElementById('lock-screen')) lockNow();
+        hiddenAt = 0;
+      });
     }
 
     // ---------- ملخص الشهر والسنة: شاشات متتابعة ----------
@@ -2806,7 +3394,10 @@
 
           </div>
 
+          ${spendAlertCard()}
+          ${logButton("switchTab('spend-calendar')", 'calendar-days', 'تقويم الصرف')}
           ${logButton('openSummaryPicker()', 'calendar-check', 'ملخص الشهر والسنة')}
+          ${logButton("switchTab('what-if')", 'sliders-horizontal', 'ماذا لو قللت صرفك؟')}
 
           <!-- Donut Chart Card -->
           <section class="mb-4">
@@ -2936,6 +3527,7 @@
 
     function logListHTML() {
       const logs = searchedLogs();
+      const receiptIds = new Set(state.expenses.filter(e => e.receipt).map(e => e.id));
       const filtered = logSearch.text.trim() || logSearch.cat || logSearch.from;
       const spent = logs.filter(l => l.type === 'expense' && !l.reverted).reduce((s, l) => s + Number(l.amount), 0);
       const badgeMap = {
@@ -2975,6 +3567,7 @@
                   </div>
                   ${entry.reverted ? `<div class="text-xs font-extrabold text-muted mt-2">مُرتجع</div>` : `
                   <div class="flex items-center gap-2 mt-2.5">
+                    ${receiptIds.has(entry.refId) ? `<button onclick="openReceipt('${entry.refId}')" class="flex-1 py-2.5 rounded-xl bg-soft-box text-main text-xs font-extrabold tactile-btn">📷 الوصل</button>` : ''}
                     ${editable ? `
                       <button onclick="${editable}('${entry.refId}')" class="flex-1 py-2.5 rounded-xl bg-soft-box text-main text-xs font-extrabold tactile-btn flex items-center justify-center gap-1.5">
                         <i data-lucide="pencil" class="w-3.5 h-3.5"></i><span>تعديل</span>
@@ -3036,8 +3629,7 @@
     // ---------- 5.5 نافذة التقرير + ورقة PDF ----------
     function openReportBottomSheet() {
       const { total, catBreakdown, periodTitle } = getFilteredAnalyticsData();
-      const incomes = getProfileIncomes();
-      const totalIncome = incomes.reduce((s, i) => s + Number(i.amount), 0);
+      const totalIncome = getProfileIncomes().filter(i => isDateInPeriod(i.date, analyticsFilter)).reduce((s, i) => s + Number(i.amount), 0);
 
       openModal(`
         <div class="bottom-sheet-panel w-full max-w-[430px] rounded-t-[32px] sm:rounded-[32px] p-5 max-h-[90vh] overflow-y-auto">
@@ -3074,7 +3666,7 @@
                       <span class="font-extrabold text-sm text-main">${item.cat.name}</span>
                     </div>
                     <div class="flex items-center gap-3">
-                      <span class="text-xs font-extrabold text-muted">${item.percent}%</span>
+                      <span class="text-xs font-extrabold text-muted">${pctText(item.amount, total)}</span>
                       <span class="font-extrabold text-sm text-main">${formatNum(item.amount)} <span class="text-xs text-sub">${state.currency}</span></span>
                     </div>
                   </div>
@@ -3083,7 +3675,7 @@
             `}
           </div>
 
-          <label class="flex items-center justify-between bg-soft-box p-3 rounded-2xl mb-4 cursor-pointer">
+          <label class="flex items-center justify-between bg-soft-box p-3 rounded-2xl mb-2.5 cursor-pointer">
             <div>
               <div class="text-xs font-extrabold text-main">تضمين ملخص الدخل والديون</div>
               <div class="text-[10px] font-bold text-muted">إضافة أرقام الدخل (${formatNum(totalIncome)}) والديون للتقرير</div>
@@ -3091,37 +3683,196 @@
             <input type="checkbox" ${includeExtrasInReport ? 'checked' : ''} onchange="includeExtrasInReport = this.checked" class="w-5 h-5 accent-[#4CAF50]" />
           </label>
 
+          <label class="flex items-center justify-between bg-soft-box p-3 rounded-2xl mb-4 cursor-pointer">
+            <div>
+              <div class="text-xs font-extrabold text-main">إضافة قائمة كل المصاريف</div>
+              <div class="text-xs font-bold text-muted">التاريخ والفئة والمبلغ لكل مصروف</div>
+            </div>
+            <input id="report-list" type="checkbox" ${includeListInReport ? 'checked' : ''} onchange="includeListInReport = this.checked" class="w-5 h-5 accent-[#4CAF50]" />
+          </label>
+
           <div class="grid grid-cols-2 gap-3">
             <button onclick="openPdfPreview()" class="py-3.5 rounded-2xl border border-[var(--border-card)] bg-soft-box tactile-btn text-accent font-extrabold text-sm flex items-center justify-center gap-2">
               <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
               <span>تصدير PDF</span>
             </button>
-            <button onclick="shareReportSummary()" class="py-3.5 rounded-2xl accent-action-btn font-extrabold text-sm flex items-center justify-center gap-2 shadow-md">
+            <button onclick="shareReportImage()" class="py-3.5 rounded-2xl accent-action-btn font-extrabold text-sm flex items-center justify-center gap-2 shadow-md">
               <i data-lucide="share" class="w-4 h-4"></i>
-              <span>مشاركة</span>
+              <span>مشاركة صورة</span>
             </button>
           </div>
         </div>
       `);
     }
 
-    function shareReportSummary() {
-      const { filtered, total, catBreakdown, periodTitle } = getFilteredAnalyticsData();
-      let text = `📊 ${periodTitle} - تطبيق مصاريفي\n• إجمالي الصرف: ${formatNum(total)} ${state.currency} (${filtered.length} عملية)\n`;
-      if (catBreakdown.length > 0) {
-        text += `• الفئات:\n` + catBreakdown.map(c => `  - ${c.cat.name}: ${formatNum(c.amount)} ${state.currency} (${c.percent}%)`).join('\n');
+    const pctText = (amount, total) => {
+      const p = total > 0 ? amount / total * 100 : 0;
+      return p > 0 && p < 1 ? 'أقل من 1%' : `${Math.round(p)}%`;
+    };
+
+    // بداية ونهاية الفترة المختارة في التحليل
+    function periodDates(key) {
+      const today = todayStr(), cur = currentMonth().key, dates = getProfileExpenses().map(e => String(e.date).slice(0, 10)).sort();
+      const range = {
+        today: [today, today], yesterday: [daysAgoStr(1), daysAgoStr(1)], last7: [daysAgoStr(7), today], last30: [daysAgoStr(30), today],
+        thisWeek: [daysAgoStr(new Date().getDay()), today], thisYear: [today.slice(0, 4) + '-01-01', today], custom: [customStartDate, customEndDate],
+        lastMonth: Object.values(monthRange(monthKeyAdd(cur, -1))), allTime: [dates[0] || today, today]
+      }[key] || [monthRange(cur).from, today];
+      return { from: range[0], to: range[1] };
+    }
+
+    // ---------- التقرير: صفحات A4 مرسومة، منها ملف PDF وصورة للمشاركة ----------
+    const PAGE_W = 1240, PAGE_H = 1754, PAGE_PAD = 90;
+    function reportRows() {
+      const { filtered, total, cashTotal, cardTotal, catBreakdown, periodTitle } = getFilteredAnalyticsData();
+      const per = periodDates(analyticsFilter), L = PAGE_PAD, R = PAGE_W - PAGE_PAD, cur = state.currency;
+      const money = n => `${formatNum(n)} ${cur}`;
+      const put = (c, t, x, y, align, size, color, weight = 700, max = 0) => {
+        c.font = `${weight} ${size}px Cairo, system-ui, sans-serif`;
+        if (max) { let cutText = t; while (c.measureText(cutText).width > max && cutText.length > 1) cutText = cutText.slice(0, -1); t = cutText === t ? t : cutText.trim() + '…'; }
+        c.fillStyle = color; c.textAlign = align; c.fillText(t, x, y);
+      };
+      const line = (c, y, color = '#E6EDE5') => { c.fillStyle = color; c.fillRect(L, y, R - L, 2); };
+      const stat = (label, value, color = '#141E15') => ({ h: 58, draw: (c, y) => { put(c, label, R, y + 40, 'right', 30, '#5F6B60'); put(c, value, L, y + 40, 'left', 32, color, 800); } });
+      const title = t => ({ h: 96, keep: true, draw: (c, y) => put(c, t, R, y + 72, 'right', 34, '#141E15', 800) });
+      const head = cells => ({ h: 66, isHead: true, keep: true, draw: (c, y) => { c.fillStyle = '#DDF0DE'; c.fillRect(L, y, R - L, 62); cells.forEach(([t, x, a]) => put(c, t, x, y + 42, a, 27, '#1A241B', 800)); } });
+      const rows = [{
+        h: 210, draw: (c, y) => {
+          put(c, 'مصاريفي', R, y + 34, 'right', 30, '#5F6B60');
+          put(c, periodTitle.replace(/ \(\d.*/, ''), R, y + 104, 'right', 54, '#141E15', 800);
+          put(c, per.from === per.to ? numDate(per.from) : `من ${numDate(per.from)} إلى ${numDate(per.to)}`, R, y + 158, 'right', 30, '#5F6B60');
+          line(c, y + 186, '#CFDDCE');
+        }
+      },
+      stat('إجمالي الصرف', money(total)), stat('عدد المصاريف', String(filtered.length)), stat('مدفوع كاش', money(cashTotal)), stat('مدفوع بالبطاقة', money(cardTotal)),
+      stat('أعلى فئة', catBreakdown[0] ? `${catBreakdown[0].cat.name} (${pctText(catBreakdown[0].amount, total)})` : 'لا يوجد')];
+      if (includeExtrasInReport) {
+        const income = getProfileIncomes().filter(i => isDateInPeriod(i.date, analyticsFilter)).reduce((s, i) => s + Number(i.amount), 0);
+        const left = dir => getProfileDebts().filter(d => (d.direction === 'owed') === (dir === 'owed')).reduce((s, d) => s + getDebtRemaining(d), 0);
+        const net = income - total;
+        rows.push(title('الدخل والديون'), stat('الدخل في هذه الفترة', money(income)),
+          stat(net >= 0 ? 'الباقي من الدخل' : 'صرف أكثر من الدخل بـ', money(Math.abs(net)), net >= 0 ? '#2E7D32' : '#C62828'),
+          stat('ديون باقية عليّ', money(left('owe'))), stat('ديون باقية لي', money(left('owed'))));
       }
-      if (navigator.share) {
-        navigator.share({ title: periodTitle, text }).catch(() => {});
-      } else {
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        document.body.removeChild(ta);
-        showToast('تم نسخ ملخص التقرير للمشاركة');
+      rows.push(title('حسب الفئة'));
+      if (!catBreakdown.length) rows.push({ h: 80, draw: (c, y) => put(c, 'لا توجد مصاريف في هذه الفترة', PAGE_W / 2, y + 50, 'center', 30, '#5F6B60') });
+      else {
+        rows.push(head([['الفئة', R - 24, 'right'], ['المبلغ', 560, 'center'], ['النسبة', L + 24, 'left']]));
+        catBreakdown.forEach(x => rows.push({ h: 64, table: 1, draw: (c, y) => {
+          put(c, x.cat.name, R - 24, y + 42, 'right', 29, '#141E15', 800, 440);
+          put(c, money(x.amount), 560, y + 42, 'center', 29, '#141E15');
+          put(c, pctText(x.amount, total), L + 24, y + 42, 'left', 28, '#141E15');
+          line(c, y + 61);
+        } }));
       }
+      if (includeListInReport && filtered.length) {
+        rows.push(title(`كل المصاريف (${filtered.length})`), head([['التاريخ', R - 24, 'right'], ['التفاصيل', 910, 'right'], ['المبلغ', L + 24, 'left']]));
+        [...filtered].sort((a, b) => String(b.date).localeCompare(String(a.date))).forEach(e => rows.push({ h: 58, table: 2, draw: (c, y) => {
+          put(c, numDate(e.date), R - 24, y + 38, 'right', 26, '#5F6B60');
+          put(c, `${getCategory(e.categoryId).name}${e.note ? ` — ${e.note}` : ''}`, 910, y + 38, 'right', 27, '#141E15', 700, 520);
+          put(c, money(e.amount), L + 24, y + 38, 'left', 27, '#141E15', 800);
+          line(c, y + 55);
+        } }));
+      }
+      return { rows, put, line };
+    }
+
+    function newSheet(w, h, scale = 1) {
+      const cv = document.createElement('canvas');
+      cv.width = Math.round(w * scale); cv.height = Math.round(h * scale);
+      const c = cv.getContext('2d');
+      c.scale(scale, scale);
+      c.direction = 'rtl';
+      c.fillStyle = '#FFFFFF'; c.fillRect(0, 0, w, h);
+      return { cv, c };
+    }
+
+    // تقسيم الصفوف على صفحات، مع إعادة رأس الجدول في الصفحة التالية
+    function reportPages() {
+      const { rows, put, line } = reportRows();
+      const top = PAGE_PAD, bottom = PAGE_H - 130, pages = [[]];
+      let y = top, lastHead = null;
+      rows.forEach((r, i) => {
+        // لا يبقى عنوان أو رأس جدول وحده في أسفل الصفحة
+        let need = r.h;
+        for (let j = i; rows[j].keep && rows[j + 1]; j++) need += rows[j + 1].h;
+        if (y + need > bottom) {
+          pages.push([]); y = top;
+          if (r.table && lastHead) { pages[pages.length - 1].push([lastHead, y]); y += lastHead.h; }
+        }
+        if (r.isHead) lastHead = r;
+        pages[pages.length - 1].push([r, y]);
+        y += r.h;
+      });
+      return pages.map((list, i) => {
+        const { cv, c } = newSheet(PAGE_W, PAGE_H);
+        list.forEach(([r, at]) => r.draw(c, at));
+        line(c, PAGE_H - 104);
+        put(c, `تاريخ التقرير: ${numDate(todayStr())}`, PAGE_W - PAGE_PAD, PAGE_H - 60, 'right', 24, '#6B776C');
+        put(c, `صفحة ${i + 1} من ${pages.length}`, PAGE_PAD, PAGE_H - 60, 'left', 24, '#6B776C');
+        return cv.toDataURL('image/jpeg', 0.92);
+      });
+    }
+
+    const dataBytes = url => Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)), ch => ch.charCodeAt(0));
+
+    // ملف PDF بسيط: كل صفحة صورة بمقاس A4
+    function buildPdf(images) {
+      const parts = [], offsets = [];
+      let size = 0;
+      const add = x => { const b = typeof x === 'string' ? Uint8Array.from(x, ch => ch.charCodeAt(0)) : x; parts.push(b); size += b.length; };
+      const obj = (n, head, stream) => {
+        offsets[n] = size;
+        add(`${n} 0 obj\n${head}\n`);
+        if (stream) { add('stream\n'); add(stream); add('\nendstream\n'); }
+        add('endobj\n');
+      };
+      add('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+      obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+      obj(2, `<< /Type /Pages /Count ${images.length} /Kids [${images.map((_, i) => `${3 + i * 3} 0 R`).join(' ')}] >>`);
+      images.forEach((url, i) => {
+        const n = 3 + i * 3, img = dataBytes(url), draw = 'q 595 0 0 842 0 0 cm /Im0 Do Q';
+        obj(n, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /Im0 ${n + 2} 0 R >> >> /Contents ${n + 1} 0 R >>`);
+        obj(n + 1, `<< /Length ${draw.length} >>`, draw);
+        obj(n + 2, `<< /Type /XObject /Subtype /Image /Width ${PAGE_W} /Height ${PAGE_H} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${img.length} >>`, img);
+      });
+      const count = 3 + images.length * 3, xref = size;
+      add(`xref\n0 ${count}\n0000000000 65535 f \n${offsets.slice(1).map(o => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`);
+      add(`trailer\n<< /Size ${count} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`);
+      return new Blob(parts, { type: 'application/pdf' });
+    }
+
+    // كل شيء هنا متزامن، لأن الآيفون يرفض المشاركة إذا تأخرت عن اللمسة
+    function shareReportImage() {
+      const files = withAmounts(() => {
+        const name = `masarifi-report-${todayStr()}`, { rows, put } = reportRows();
+        const h = PAGE_PAD + rows.reduce((s, r) => s + r.h, 0) + 110;
+        // صورة أطول من هذا لا تُقرأ ولا يرسمها الآيفون، فتُرسل الصفحات كصور
+        if (h > 9000) return reportPages().map((url, i) => new File([dataBytes(url)], `${name}-${i + 1}.jpg`, { type: 'image/jpeg' }));
+        const { cv, c } = newSheet(PAGE_W, h);
+        let y = PAGE_PAD;
+        rows.forEach(r => { r.draw(c, y); y += r.h; });
+        put(c, `تاريخ التقرير: ${numDate(todayStr())}`, PAGE_W - PAGE_PAD, h - 50, 'right', 24, '#6B776C');
+        return [new File([dataBytes(cv.toDataURL('image/jpeg', 0.92))], `${name}.jpg`, { type: 'image/jpeg' })];
+      });
+      return shareFiles(files);
+    }
+
+    let reportPdf = null;
+    function shareReportPdf() { return shareFiles([reportPdf]); }
+
+    async function shareFiles(files) {
+      if (navigator.canShare && navigator.canShare({ files })) {
+        try { await navigator.share({ files }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+      }
+      files.forEach(file => {
+        const a = document.createElement('a'), url = URL.createObjectURL(file);
+        a.href = url;
+        a.download = file.name;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+      });
+      showToast('بدأ التنزيل');
     }
 
     function openPdfPreview() {
@@ -3130,84 +3881,16 @@
     }
 
     function renderPdfPreviewView() {
-      const { filtered, total, cashTotal, catBreakdown, periodTitle } = getFilteredAnalyticsData();
-      const topCat = catBreakdown[0];
-      const topCatLabel = topCat ? `${topCat.cat.name} (${topCat.percent}%)` : 'لا يوجد';
-      const startDate = formatShortDate(daysAgoStr(30));
-      const endDate = formatShortDate(todayStr());
-
+      const pages = withAmounts(reportPages);
+      reportPdf = new File([buildPdf(pages)], `masarifi-report-${todayStr()}.pdf`, { type: 'application/pdf' });
       return `
-        <header class="no-print flex items-center justify-between pt-2 pb-4">
-          <button onclick="goBack()" class="w-10 h-10 rounded-full card-soft tactile-btn flex items-center justify-center text-main">
-            <i data-lucide="chevron-right" class="w-5 h-5"></i>
-          </button>
-
-          <div class="card-soft px-3.5 py-1.5 rounded-full text-xs font-extrabold text-main flex items-center gap-1.5">
-            <span>1 من 1</span>
-            <i data-lucide="file-text" class="w-3.5 h-3.5 text-sub"></i>
-          </div>
-
-          <button onclick="window.print()" class="accent-action-btn font-extrabold text-xs px-3.5 py-2.5 rounded-full shadow flex items-center gap-1.5">
-            <i data-lucide="printer" class="w-4 h-4"></i>
-            <span>طباعة / PDF</span>
-          </button>
-        </header>
-
-        <div id="pdf-sheet-paper" class="bg-white text-[#141E15] rounded-2xl p-5 shadow-md border border-[#E4EAE3] mb-6">
-          <div class="border-b border-[#DCE6DB] pb-3 mb-4">
-            <div class="text-[11px] font-extrabold text-[#7B867C]">مصاريفي</div>
-            <h2 class="text-xl font-extrabold text-[#141E15] mt-0.5">${periodTitle}</h2>
-            <div class="text-[11px] font-bold text-[#7B867C] mt-0.5">${startDate} – ${endDate}</div>
-          </div>
-
-          <div class="space-y-2 text-xs mb-5">
-            <div class="flex items-center justify-between">
-              <span class="text-[#6E7A6F] font-extrabold">إجمالي الصرف</span>
-              <span class="font-extrabold">${formatNum(total)} ${state.currency}</span>
-            </div>
-            <div class="flex items-center justify-between">
-              <span class="text-[#6E7A6F] font-extrabold">عدد المصاريف</span>
-              <span class="font-extrabold">${filtered.length}</span>
-            </div>
-            <div class="flex items-center justify-between">
-              <span class="text-[#6E7A6F] font-extrabold">مدفوع كاش</span>
-              <span class="font-extrabold">${formatNum(cashTotal)} ${state.currency}</span>
-            </div>
-            <div class="flex items-center justify-between">
-              <span class="text-[#6E7A6F] font-extrabold">أعلى فئة</span>
-              <span class="font-extrabold">${topCatLabel}</span>
-            </div>
-          </div>
-
-          <div class="mb-5">
-            <h3 class="text-xs font-extrabold text-[#141E15] mb-2">حسب الفئة</h3>
-            <table class="w-full text-[11px] border-collapse">
-              <thead>
-                <tr class="bg-[#DDF0DE] text-[#1A241B] font-extrabold">
-                  <th class="py-2 px-2.5 text-right rounded-tr-lg">الفئة</th>
-                  <th class="py-2 px-2.5 text-center">المبلغ</th>
-                  <th class="py-2 px-2.5 text-left rounded-tl-lg">النسبة</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-[#EEF3ED]">
-                ${catBreakdown.length === 0 ? `
-                  <tr><td colspan="3" class="py-3 text-center text-[#8B958C] font-bold">لا توجد بيانات</td></tr>
-                ` : catBreakdown.map(c => `
-                  <tr>
-                    <td class="py-2 px-2.5 font-extrabold">${c.cat.name}</td>
-                    <td class="py-2 px-2.5 text-center font-bold">${formatNum(c.amount)} ${state.currency}</td>
-                    <td class="py-2 px-2.5 text-left font-extrabold">${c.percent}%</td>
-                  </tr>
-                `).join('')}
-              </tbody>
-            </table>
-          </div>
-
-          <div class="border-t border-[#EEF3ED] pt-3 flex items-center justify-between text-[10px] font-bold text-[#8B958C]">
-            <span>تاريخ التقرير: ${endDate}</span>
-            <span>صفحة 1 من 1</span>
-          </div>
+        ${subPageHeader('التقرير')}
+        <div class="grid grid-cols-2 gap-2.5 mb-2">
+          <button onclick="shareReportPdf()" class="accent-action-btn font-extrabold text-sm py-3.5 rounded-2xl flex items-center justify-center gap-2"><i data-lucide="printer" class="w-4 h-4"></i><span>حفظ PDF أو طباعة</span></button>
+          <button onclick="shareReportImage()" class="bg-soft-box text-main tactile-btn font-extrabold text-sm py-3.5 rounded-2xl flex items-center justify-center gap-2"><i data-lucide="share" class="w-4 h-4"></i><span>مشاركة صورة</span></button>
         </div>
+        <p class="text-xs font-bold text-muted text-center mb-4 leading-relaxed">من النافذة التي تفتح اختر «حفظ في الملفات» أو «طباعة»</p>
+        ${pages.map((src, i) => `<img src="${src}" alt="صفحة ${i + 1} من التقرير" class="w-full rounded-2xl mb-4" style="border:1px solid var(--border-card)" />`).join('')}
       `;
     }
 
@@ -3263,6 +3946,8 @@
             <span>من ${formatNum(state.monthlyBudget)}</span>
           </div>
         </section>
+
+        ${logButton("switchTab('special-budgets')", '✈️', 'ميزانيات خاصة', openSpecials().length ? `مفتوحة: ${openSpecials().length}` : '')}
 
         <section>
           <div class="flex items-center justify-between mb-2.5 px-1">
@@ -3435,6 +4120,8 @@
             من ${formatNum(totalTarget)} ${state.currency} • ${goals.length} ${goals.length === 1 ? 'هدف واحد' : 'أهداف'}
           </div>
         </section>
+
+        ${logButton("switchTab('wishes')", '🛍️', 'أفكر أشتريه', wishSaved() ? `وفّرت ${formatNum(wishSaved())}` : '')}
 
         <section>
           <div class="text-xs font-extrabold text-sub mb-2.5 px-1">أهدافك</div>
@@ -3848,6 +4535,7 @@
           </div>
         </section>
 
+        ${logButton('openLockSettings()', '🔒', 'قفل التطبيق برمز', getLock() ? 'مفعّل' : 'غير مفعّل')}
         ${logButton("switchTab('trash')", 'trash-2', 'سلة المحذوفات', state.trash.length ? String(state.trash.length) : '')}
 
         <section class="mb-5">
@@ -4689,6 +5377,8 @@
     function openExpenseModal(preselectedCatId = 'food', editId = '') {
       const edit = state.expenses.find(e => e.id === editId);
       tempExpenseCat = edit ? edit.categoryId : preselectedCatId;
+      tempWishId = null;
+      tempReceipt = undefined;
       const accs = getProfileAccounts();
       const lastAcc = edit ? state.accounts.find(a => a.id === edit.accountId) : getLastExpenseAccount();
       tempExpenseAccountId = lastAcc ? lastAcc.id : null;
@@ -4772,6 +5462,16 @@
             <input id="exp-date" type="date" value="${edit ? edit.date : todayStr()}" class="text-xs font-extrabold tab-pill-active px-3 py-1.5 rounded-xl focus:outline-none" />
           </div>
 
+          ${specialSelect(edit ? edit.specialId : '')}
+
+          <div class="flex items-center justify-between gap-3 py-2 px-1 mb-2">
+            <label class="bg-soft-box tactile-btn rounded-2xl px-4 py-3 text-xs font-extrabold text-main cursor-pointer">
+              <span id="receipt-label">📷 ${edit && edit.receipt ? 'تغيير صورة الوصل' : 'صورة الوصل (اختياري)'}</span>
+              <input type="file" accept="image/*" class="hidden" onchange="pickReceipt(this)" />
+            </label>
+            <div id="receipt-preview" class="flex items-center gap-1"></div>
+          </div>
+
           ${edit ? '' : `<label class="flex items-center justify-between py-2 px-1 mb-4 cursor-pointer">
             <div>
               <div class="text-xs font-extrabold text-main">يتكرر كل شهر</div>
@@ -4786,6 +5486,7 @@
         </div>
       `);
       selectPaymentMethod(edit ? edit.paymentMethod || 'كاش' : payMethodOf(lastAcc));
+      if (edit && edit.receipt) receiptGet(edit.id).then(src => { if (src && tempReceipt === undefined) showReceiptThumb(src); });
     }
 
     function selectExpenseCat(catId) {
@@ -4832,6 +5533,8 @@
       if (acc) exp.accountName = `${acc.name} (${acc.type})`;
       exp.note = document.getElementById('exp-note').value.trim();
       exp.date = document.getElementById('exp-date').value || exp.date;
+      if (document.getElementById('special-select')) exp.specialId = chosenSpecial();
+      saveTempReceipt(exp);
       state.activityLog.forEach(l => {
         if (l.type !== 'expense' || l.refId !== id || l.reverted) return;
         const name = getCategory(exp.categoryId).name;
@@ -4871,8 +5574,12 @@
         note,
         date,
         recurring,
+        specialId: chosenSpecial(),
         profile: state.profile
       });
+      saveTempReceipt(state.expenses[0]);
+      const wish = state.wishes.find(w => w.id === tempWishId);
+      if (wish) wish.status = 'bought';
 
       if (chosenAccId) {
         adjustAccountBalance(chosenAccId, -amount);
@@ -5149,97 +5856,181 @@
             <button onclick="closeModal()" class="w-9 h-9 rounded-full bg-soft-box tactile-btn flex items-center justify-center text-sub">
               <i data-lucide="x" class="w-5 h-5"></i>
             </button>
-            <h2 class="text-base font-extrabold text-main">احجي أو اكتب مصروفك 🎤</h2>
+            <h2 class="text-base font-extrabold text-main">اكتب مصروفك</h2>
             <button onclick="closeModal()" class="text-xs font-extrabold text-sub bg-soft-box px-2.5 py-1.5 rounded-xl tactile-btn flex items-center gap-1">
               <i data-lucide="undo-2" class="w-3.5 h-3.5"></i>
               <span>رجوع</span>
             </button>
           </div>
 
-          <div class="text-center py-3">
-            <div class="w-16 h-16 rounded-full accent-action-btn mx-auto flex items-center justify-center text-2xl mic-pulse mb-3">🎤</div>
-            <p class="text-xs text-sub font-extrabold">
-              اكتب جملة باللهجة العراقية مثل: <span class="text-accent">"غداء 10000 كاش"</span> أو <span class="text-accent">"تكسي 5000"</span>
-            </p>
-          </div>
-
-          <input id="voice-text-input" type="text" placeholder="مثال: قهوة 4000 بطاقة..." autofocus
-            class="w-full bg-soft-box rounded-2xl px-4 py-3.5 text-sm font-extrabold text-main text-center mb-3 focus:outline-none" />
+          <p class="text-xs text-sub font-bold leading-relaxed mb-3">
+            اكتب مصروفاً أو عدة مصاريف، مثل: <span class="text-accent font-extrabold">خبز 1000، بنزين 15000، غداء 8000</span>. وللكلام استعمل ميكروفون لوحة المفاتيح 🎤
+          </p>
+          <textarea id="voice-text-input" rows="3" placeholder="خبز 1000، بنزين 15000"
+            class="w-full bg-soft-box rounded-2xl px-4 py-3.5 text-base font-extrabold text-main mb-3 focus:outline-none" style="resize:none"></textarea>
 
           <button onclick="processSmartExpenseText()" class="w-full accent-action-btn font-extrabold text-sm py-3.5 rounded-2xl shadow-md">
-            تحليل وتسجيل المصروف
+            التالي
           </button>
         </div>
       `);
     }
 
+    // «بنزين 15000 وخبز 5 آلاف» ← قائمة { note, amount }
+    function parseExpenseText(raw) {
+      const text = raw.replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/(\d)[,،٬](?=\d{3}(?!\d))/g, '$1');
+      const clean = t => t.replace(/(^|\s)(كاش|نقد|بطاقة|بطاقه|ماستر|دينار|د\.ع|بـ|ب)(?=\s|$)/g, ' ').replace(/\s+/g, ' ').trim();
+      const items = [];
+      text.split(/[\n،,;؛+]+/).map(t => t.trim()).filter(Boolean).forEach(chunk => {
+        let nums = [...chunk.matchAll(/(\d+(?:\.\d+)?)(?:\s*(الاف|آلاف|ألاف|الف|ألف|مليون)(?![\u0621-\u064A]))?/g)]
+          .map(m => ({ from: m.index, to: m.index + m[0].length, value: Math.round(Number(m[1]) * (!m[2] ? 1 : m[2] === 'مليون' ? 1e6 : 1000)) }));
+        // «2 كيلو طماطة 3000»: الرقم الصغير كمية وليس مبلغاً
+        if (nums.some(n => n.value >= 250)) nums = nums.filter(n => n.value >= 250);
+        if (!nums.length) { items.push({ note: clean(chunk), amount: 0 }); return; }
+        const numberFirst = !clean(chunk.slice(0, nums[0].from));
+        nums.forEach((n, i) => {
+          let note = numberFirst ? chunk.slice(n.to, i + 1 < nums.length ? nums[i + 1].from : undefined)
+            : chunk.slice(i ? nums[i - 1].to : 0, n.from) + (i === nums.length - 1 ? ' ' + chunk.slice(n.to) : '');
+          note = clean(note);
+          if (numberFirst && i + 1 < nums.length) note = note.replace(/\s+و$/, '');
+          if (!numberFirst && i) note = note.replace(/^و\s*(?=\S{2})/, '');
+          items.push({ note, amount: n.value });
+        });
+      });
+      return items;
+    }
+
+    const CATEGORY_WORDS = {
+      food: ['طعام', 'غداء', 'غدا', 'عشاء', 'عشا', 'فطور', 'ريوك', 'اكل', 'مطعم', 'صمون', 'خبز', 'لفه', 'كباب', 'دجاج', 'لحم', 'خضره', 'خضروات', 'فواكه', 'بيتزا', 'بركر'],
+      coffee: ['قهوه', 'كوفي', 'شاي', 'لاتيه'],
+      transport: ['مواصلات', 'تكسي', 'كريم', 'بلي', 'بنزين', 'بانزين', 'سياره', 'كروه', 'باص'],
+      shopping: ['تسوق', 'سوق', 'ملابس', 'مول', 'اغراض'],
+      cigarettes: ['جكاير', 'جكاره', 'سيجاره', 'سكاير', 'دخان'],
+      health: ['صحه', 'دواء', 'دوا', 'صيدليه', 'طبيب', 'دكتور'],
+      bills: ['فاتوره', 'فواتير', 'كهرباء', 'مولده', 'انترنت', 'نت'],
+      rent: ['ايجار']
+    };
+    // يرجع null إذا لم تُعرف الفئة. ما تعلّمه من المالك أولاً، ثم أسماء فئاته، ثم الكلمات العامة
+    function detectCategory(note) {
+      const text = logNorm(note), exists = id => state.categories.some(c => c.id === id);
+      if (!text) return null;
+      const words = text.split(/\s+/).flatMap(w => [w, w.replace(/^(وال|بال|ال|لل|و|ب)(?=.{2})/, '')]);
+      const has = k => k.includes(' ') ? ` ${text} `.includes(` ${k} `) : words.includes(k);
+      const learned = Object.keys(state.wordCats || {}).sort((a, b) => b.length - a.length).find(k => has(k) && exists(state.wordCats[k]));
+      if (learned) return state.wordCats[learned];
+      const named = state.categories.find(c => has(logNorm(c.name)));
+      if (named) return named.id;
+      return Object.keys(CATEGORY_WORDS).find(id => exists(id) && CATEGORY_WORDS[id].some(has)) || null;
+    }
+
+    // يضيف المصروف ويخصمه من الحساب ويسجله في السجل، ويرجع رقم سطر السجل
+    function addExpense({ amount, categoryId, note, acc, paymentMethod, specialId = null, n = 0 }) {
+      const stamp = Date.now() + '-' + n, accountName = acc ? `${acc.name} (${acc.type})` : paymentMethod;
+      state.expenses.unshift({
+        id: 'exp-' + stamp, amount, categoryId, paymentMethod, accountId: acc ? acc.id : null, accountName,
+        note, date: todayStr(), recurring: false, specialId, profile: state.profile
+      });
+      if (acc) adjustAccountBalance(acc.id, -amount);
+      state.activityLog.unshift({
+        id: 'log-' + stamp, type: 'expense', refId: 'exp-' + stamp, title: `${getCategory(categoryId).name}${note ? ` — ${note}` : ''}`,
+        amount, accountId: acc ? acc.id : null, accountName, date: todayStr(), profile: state.profile, reverted: false
+      });
+      return 'log-' + stamp;
+    }
+
     function processSmartExpenseText(force) {
       const raw = document.getElementById('voice-text-input').value.trim();
-      if (!raw) {
-        showToast('اكتب وصف المصروف والمبلغ أولاً');
-        return;
-      }
-      const numMatch = raw.replace(/,/g, '').match(/\d+/);
-      const amount = numMatch ? Number(numMatch[0]) : 0;
-      if (!amount || amount <= 0) {
-        showToast('اكتب المبلغ بالأرقام بوضوح');
-        return;
-      }
+      if (!raw) { showToast('اكتب وصف المصروف والمبلغ أولاً'); return; }
+      const items = parseExpenseText(raw).map(i => ({ ...i, categoryId: detectCategory(i.note) }));
+      if (!items.some(i => i.amount > 0)) { showToast('اكتب المبلغ بالأرقام بوضوح'); return; }
+      const acc = getLastExpenseAccount();
+      const paymentMethod = /بطاق|ماستر/.test(raw) ? 'بطاقة' : payMethodOf(acc);
+      if (items.length > 1 || !items[0].categoryId || openSpecials().length) { openMultiReview(items, paymentMethod); return; }
 
-      let detectedCat = 'shopping';
-      const keywords = [
-        { id: 'food', words: ['طعام', 'غداء', 'عشاء', 'ريوك', 'اكل', 'مطعم', 'صمون', 'لفه'] },
-        { id: 'coffee', words: ['قهوة', 'كوفي', 'شاي', 'لاتيه'] },
-        { id: 'transport', words: ['مواصلات', 'تكسي', 'كريم', 'بلي', 'بانزين', 'سيارة', 'كروة'] },
-        { id: 'shopping', words: ['تسوق', 'سوق', 'ملابس', 'مول', 'اغراض'] },
-        { id: 'cigarettes', words: ['جكاير', 'سيجارة', 'دخان'] },
-        { id: 'health', words: ['صحة', 'دواء', 'صيدلية', 'طبيب'] },
-        { id: 'bills', words: ['فاتورة', 'فواتير', 'كهرباء', 'مولدة', 'انترنت', 'نت'] },
-        { id: 'rent', words: ['ايجار', 'إيجار'] }
-      ];
-      for (const item of keywords) {
-        if (item.words.some(w => raw.includes(w))) {
-          detectedCat = item.id;
-          break;
+      const { amount, categoryId, note } = items[0];
+      if (!force && askLowBalance(acc && acc.id, amount, () => processSmartExpenseText(true))) return;
+      lastCreatedTx = { logId: addExpense({ amount, categoryId, note, acc, paymentMethod }), title: `${getCategory(categoryId).name} (${formatNum(amount)})` };
+      saveState();
+      render();
+      openPostSaveUndoSheet(lastCreatedTx.title);
+    }
+
+    // ---------- مراجعة عدة مصاريف قبل الحفظ ----------
+    let multiItems = [], multiPay = 'كاش';
+    function openMultiReview(items, paymentMethod) {
+      multiItems = items.map(i => ({ ...i, guess: i.categoryId }));
+      multiPay = paymentMethod;
+      const accs = getProfileAccounts(), last = getLastExpenseAccount();
+      openModal(`
+        <div class="bottom-sheet-panel w-full max-w-[430px] rounded-t-[32px] sm:rounded-[32px] p-5 max-h-[90vh] overflow-y-auto">
+          <div class="sheet-handle w-10 h-1.5 bg-[var(--border-card)] rounded-full mx-auto mb-3 cursor-grab"></div>
+          <h2 class="text-base font-extrabold text-main text-center">راجع قبل الحفظ</h2>
+          <p class="text-xs font-bold text-muted text-center mt-1 mb-4">أتذكر الفئة التي تختارها للمرة القادمة</p>
+          <div id="multi-list" class="space-y-2.5 mb-3">${items.map((_, i) => multiRow(i)).join('')}</div>
+          ${accs.length ? `
+            <label class="block text-xs font-extrabold text-sub mb-1.5">الخصم من حساب</label>
+            <select id="multi-account" class="w-full bg-soft-box rounded-2xl px-4 py-3 text-sm font-extrabold text-main mb-3 focus:outline-none">
+              ${accs.map(a => `<option value="${a.id}" ${last && a.id === last.id ? 'selected' : ''}>${a.name} — ${formatNum(a.balance)}</option>`).join('')}
+            </select>` : ''}
+          ${specialSelect('')}
+          <button id="multi-save" onclick="saveMulti()" class="w-full accent-action-btn font-extrabold text-sm py-3.5 rounded-2xl mt-1"></button>
+          <button onclick="closeModal()" class="w-full mt-1 py-3 text-xs font-extrabold text-muted tactile-btn">إلغاء</button>
+        </div>`);
+      syncMulti();
+    }
+    const escAttr = t => String(t || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+    function multiRow(i) {
+      const it = multiItems[i];
+      return `
+        <div class="card-soft p-3" data-multi="${i}">
+          <div class="flex items-center gap-2 mb-2">
+            <input data-f="note" value="${escAttr(it.note)}" placeholder="الاسم" aria-label="الاسم" oninput="multiItems[${i}].note = this.value.trim()" class="flex-1 min-w-0 bg-soft-box rounded-xl px-3 py-2.5 text-base font-extrabold text-main focus:outline-none" />
+            <input data-f="amount" type="number" inputmode="numeric" value="${it.amount || ''}" placeholder="المبلغ" aria-label="المبلغ" oninput="multiItems[${i}].amount = Number(this.value) || 0; syncMulti()" class="w-28 bg-soft-box rounded-xl px-3 py-2.5 text-base font-extrabold text-main focus:outline-none" />
+            <button onclick="multiItems[${i}].gone = true; this.closest('[data-multi]').remove(); syncMulti()" aria-label="إزالة" class="w-9 h-11 shrink-0 text-muted tactile-btn flex items-center justify-center"><i data-lucide="x" class="w-4 h-4"></i></button>
+          </div>
+          <select data-f="cat" aria-label="الفئة" onchange="multiCat(${i}, this.value)" class="w-full rounded-xl px-3 py-2.5 text-sm font-extrabold focus:outline-none ${it.categoryId ? 'bg-soft-box text-main' : 'bg-[#FFEBEE] text-[#D32F2F]'}">
+            <option value="" ${it.categoryId ? '' : 'selected'} disabled>اختر الفئة</option>
+            ${state.categories.map(c => `<option value="${c.id}" ${c.id === it.categoryId ? 'selected' : ''}>${c.icon} ${c.name}</option>`).join('')}
+            <option value="+">＋ فئة جديدة</option>
+          </select>
+          <input data-f="newcat" placeholder="اسم الفئة الجديدة" oninput="multiItems[${i}].newCat = this.value.trim(); syncMulti()" class="hidden w-full bg-soft-box rounded-xl px-3 py-2.5 mt-2 text-base font-extrabold text-main focus:outline-none" />
+        </div>`;
+    }
+    function multiCat(i, value) {
+      const row = document.querySelector(`[data-multi="${i}"]`), box = row.querySelector('[data-f=newcat]'), sel = row.querySelector('[data-f=cat]');
+      multiItems[i].categoryId = value === '+' ? null : value;
+      multiItems[i].newCat = value === '+' ? box.value.trim() : '';
+      box.classList.toggle('hidden', value !== '+');
+      sel.classList.remove('bg-[#FFEBEE]', 'text-[#D32F2F]');
+      sel.classList.add('bg-soft-box', 'text-main');
+      if (value === '+') box.focus();
+      syncMulti();
+    }
+    const multiLeft = () => multiItems.filter(i => !i.gone);
+    const multiReady = i => i.amount > 0 && (i.categoryId || i.newCat);
+    function syncMulti() {
+      const left = multiLeft(), ok = left.length && left.every(multiReady), btn = document.getElementById('multi-save');
+      btn.disabled = !ok;
+      btn.style.opacity = ok ? 1 : 0.45;
+      btn.textContent = !left.length ? 'لا توجد مصاريف' : ok ? `حفظ (${left.length}) • ${formatNum(left.reduce((s, i) => s + i.amount, 0))} ${state.currency}`
+        : left.some(i => !(i.amount > 0)) ? 'اكتب المبلغ الناقص' : 'اختر الفئة الناقصة';
+    }
+    function saveMulti(force) {
+      const list = multiLeft();
+      if (!list.length || !list.every(multiReady)) return;
+      const total = list.reduce((s, i) => s + i.amount, 0), sel = document.getElementById('multi-account');
+      const acc = state.accounts.find(a => a.id === (sel && sel.value)), specialId = chosenSpecial();
+      if (!force && askLowBalance(acc && acc.id, total, () => saveMulti(true))) return;
+      const logIds = list.map((it, n) => {
+        if (!it.categoryId) {
+          const same = state.categories.find(c => logNorm(c.name) === logNorm(it.newCat));
+          it.categoryId = same ? same.id : 'cat-' + Date.now() + '-' + n;
+          if (!same) state.categories.push({ id: it.categoryId, name: it.newCat, icon: '🏷️', color: '#2E7D32', bg: '#E8F5E9', limit: 0 });
         }
-      }
-
-      const defaultAcc = getLastExpenseAccount();
-      const paymentMethod = raw.includes('بطاقة') || raw.includes('ماستر') || raw.includes('كي') ? 'بطاقة' : payMethodOf(defaultAcc);
-      const expId = 'exp-' + Date.now();
-      const catObj = getCategory(detectedCat);
-      if (!force && defaultAcc && askLowBalance(defaultAcc.id, amount, () => processSmartExpenseText(true))) return;
-
-      state.expenses.unshift({
-        id: expId,
-        amount,
-        categoryId: detectedCat,
-        paymentMethod,
-        accountId: defaultAcc ? defaultAcc.id : null,
-        accountName: defaultAcc ? `${defaultAcc.name} (${defaultAcc.type})` : paymentMethod,
-        note: raw,
-        date: todayStr(),
-        recurring: false,
-        profile: state.profile
+        if (it.note && it.categoryId !== it.guess) state.wordCats = { ...(state.wordCats || {}), [logNorm(it.note)]: it.categoryId };
+        return addExpense({ amount: it.amount, categoryId: it.categoryId, note: it.note, acc, paymentMethod: acc && multiPay !== 'بطاقة' ? payMethodOf(acc) : multiPay, specialId, n });
       });
-
-      if (defaultAcc) adjustAccountBalance(defaultAcc.id, -amount);
-
-      const logId = 'log-' + Date.now();
-      state.activityLog.unshift({
-        id: logId,
-        type: 'expense',
-        refId: expId,
-        title: `${catObj.name} — ${raw}`,
-        amount,
-        accountId: defaultAcc ? defaultAcc.id : null,
-        accountName: defaultAcc ? `${defaultAcc.name} (${defaultAcc.type})` : paymentMethod,
-        date: todayStr(),
-        profile: state.profile,
-        reverted: false
-      });
-
-      lastCreatedTx = { logId, title: `${catObj.name} (${formatNum(amount)})` };
+      lastCreatedTx = { logIds, title: list.length === 1 ? `${list[0].note} (${formatNum(total)})` : `عدد المصاريف: ${list.length} • المجموع ${formatNum(total)} ${state.currency}` };
       saveState();
       render();
       openPostSaveUndoSheet(lastCreatedTx.title);
@@ -6647,6 +7438,8 @@
 
     function wipeAllData() {
       localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(LOCK_KEY);
+      clearReceipts();
       state = JSON.parse(JSON.stringify(defaultState));
       draftThemeSlots = JSON.parse(JSON.stringify(state.activeCustomTheme.slots));
       saveState();
@@ -6713,7 +7506,8 @@
     }
 
     async function exportBackupJSON() {
-      const text = JSON.stringify(state, null, 2);
+      const receipts = await allReceipts();
+      const text = JSON.stringify(receipts ? { ...state, receipts } : state, null, receipts ? 0 : 2);
       const base = `masarifi-backup-${todayStr()}`;
       // آيفون: التنزيل المباشر لا يعمل في التطبيق المثبّت، لذلك نفتح نافذة المشاركة
       if (navigator.share && navigator.canShare) {
@@ -6774,6 +7568,8 @@
         return;
       }
       try { localStorage.setItem('masarifi_prev', JSON.stringify(state)); } catch (err) {}
+      Object.entries(imported.receipts || {}).forEach(([id, src]) => { if (/^data:image\//.test(src)) receiptSet(id, src); });
+      delete imported.receipts;
       state = { ...JSON.parse(JSON.stringify(defaultState)), ...imported };
       draftThemeSlots = JSON.parse(JSON.stringify(state.activeCustomTheme.slots));
       syncDebtCategories();
@@ -7789,6 +8585,7 @@
     // 8. التهيئة الفورية (Zero-Latency Boot)
     // ==========================================
     document.addEventListener('DOMContentLoaded', () => {
+      initLock();
       initSwipeBackGesture();
       initAndroidBack();
       initInk();
